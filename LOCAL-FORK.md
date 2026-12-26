@@ -1,7 +1,7 @@
 # OmaSports Custom (`calavan.omasports`)
 
 A personal copy of [Miguel's OmaSports](https://github.com/27mfp/miguel.omasports), restarted from its
-2.0.0 release (branch `custom-2.0`). The earlier copy, 1.6.1, is kept on branch `custom-1.6`.
+2.0.0 release (branch `custom-2.0`).
 
 ## What differs from 2.0
 
@@ -54,5 +54,5 @@ After an intended look change, view the pictures in `test-artifacts/`, then add 
 
 ## Take a new upstream release
 
-`git fetch origin`, read its changes, then merge the release tag into
+`git fetch upstream`, read its changes, then merge the release tag into
 `custom-2.0` and run every test above before installing.
