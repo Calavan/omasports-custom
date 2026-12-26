@@ -27,6 +27,7 @@ Item {
   readonly property bool isFinished: !!(root.match && root.match.status === "finished")
   readonly property bool isFollowed: !!(root.service && root.match && Fmt.isFollowedInState(root.match, root.service.savedState))
   readonly property bool scoreHidden: !!(root.service && root.match && root.service.isMatchScoreHidden(root.match))
+  readonly property var clockParts: Fmt.liveClockParts(root.match ? root.match.liveTime : "")
   readonly property string matchId: root.match ? String(root.match.id || "") : ""
 
   implicitHeight: rowCol.implicitHeight
@@ -75,9 +76,18 @@ Item {
 
         LiveClockPill {
           visible: root.isLive
-          clockText: root.match ? (root.match.liveTime || "LIVE") : "LIVE"
+          clockText: root.clockParts.clock
+          maxWidth: Style.space(58)
           compact: true
           reduceMotion: theme.reduceMotion
+        }
+
+        PlainText {
+          visible: root.isLive && root.clockParts.period !== ""
+          Layout.fillWidth: true
+          text: root.clockParts.period
+          color: theme.liveColor; elide: Text.ElideRight; maximumLineCount: 1
+          font.family: Style.font.family; font.pixelSize: Math.max(8, Style.font.caption - 2)
         }
 
         PlainText {

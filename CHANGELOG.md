@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (personal copy)
+
+### Fixed
+
+- Live games in the match lists: the clock badge ("9:36 - 2nd") ran under the team logos. The badge now shows the clock, with the period beneath it.
+- `PitchStage` no longer logs an undefined-to-bool warning for live soccer without events.
+
 ## 2.0.0 — 2026-12-07
 
 ### Added

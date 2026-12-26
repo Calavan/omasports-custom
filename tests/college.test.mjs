@@ -174,3 +174,16 @@ test("ESPN logos are accepted, and schools with the same abbreviation do not sha
   assert.equal(Model.darkCrestUrl("https://a.espncdn.com/i/teamlogos/nba/500/sa.png"), "")
   assert.notEqual(Model.crestCacheKey("ncaaf", "1", "USC"), Model.crestCacheKey("ncaaf", "2", "USC"))
 })
+
+test("live clocks are split so the badge fits the narrow match-row column", () => {
+  const parts = text => { const p = Fmt.liveClockParts(text); return [p.clock, p.period] }
+  assert.deepEqual(parts("9:36 - 2nd"), ["9:36", "2nd"])
+  assert.deepEqual(parts("0:18 - OT"), ["0:18", "OT"])
+  assert.deepEqual(parts("Q3 8:44"), ["8:44", "Q3"])
+  assert.deepEqual(parts("End of 3rd"), ["End", "3rd"])
+  assert.deepEqual(parts("Bot 10th"), ["Bot", "10th"])
+  assert.deepEqual(parts("Halftime"), ["Half", ""])
+  assert.deepEqual(parts("Rain Delay"), ["LIVE", "Rain Delay"])
+  assert.deepEqual(parts("\u200e90+4\u2019\u200e"), ["90+4\u2019", ""])
+  assert.deepEqual(parts(""), ["LIVE", ""])
+})

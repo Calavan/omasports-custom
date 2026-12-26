@@ -170,6 +170,22 @@ function formatVerticalPill(match, sport, antiSpoiler, f1Live) {
   }
 }
 
+// Splits a provider clock for narrow match rows: a short badge and, beneath it,
+// the period. "9:36 - 2nd" -> 9:36 / 2nd, "End of 3rd" -> End / 3rd.
+function liveClockParts(liveTime) {
+  var clk = String(liveTime || "").replace(/[\u200e\u200f]/g, "").trim()
+  if (!clk) return { clock: "LIVE", period: "" }
+  var m = clk.match(/^(\d+:\d+|\d*\.\d+)\s*-\s*(.+)$/)
+  if (m) return { clock: m[1], period: m[2] }
+  m = clk.match(/^(Q\d|OT)\s+(\d+:\d+)$/i)
+  if (m) return { clock: m[2], period: m[1] }
+  m = clk.match(/^(End|Top|Bot|Bottom|Mid|Middle)\s+(?:of\s+)?(.+)$/i)
+  if (m) return { clock: m[1].slice(0, 3), period: m[2] }
+  if (/^half\s?time$/i.test(clk)) return { clock: "Half", period: "" }
+  if (clk.length > 6) return { clock: "LIVE", period: clk }
+  return { clock: clk, period: "" }
+}
+
 function matchProgressRatio(match) {
   if (!match) return 0
   if (match.status === "finished") return 1.0

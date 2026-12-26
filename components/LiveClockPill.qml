@@ -12,11 +12,16 @@ Rectangle {
   property color pillColor: Commons.Color.urgent
   property bool compact: false
   property bool reduceMotion: false
+  property real maxWidth: 0   // 0 = as wide as the text needs
 
   readonly property real dotSize: Style.space(5)
   readonly property bool pulseActive: visible && isLive && !reduceMotion && !(Style && Style.reduceMotion)
 
-  implicitWidth: row.implicitWidth + Style.space(compact ? 10 : 12)
+  readonly property real sidePadding: Style.space(compact ? 10 : 12)
+  readonly property real maxTextWidth: maxWidth > 0
+    ? Math.max(0, maxWidth - sidePadding - (isLive ? dotSize + row.spacing : 0)) : Infinity
+
+  implicitWidth: row.implicitWidth + sidePadding
   implicitHeight: Math.max(Style.space(compact ? 17 : 19), row.implicitHeight + Style.space(4))
   radius: Math.min(height / 2, Math.max(4, Style.cornerRadius))
   color: Util.alpha(root.pillColor, 0.16)
@@ -47,6 +52,8 @@ Rectangle {
 
     Text {
       text: root.clockText || "LIVE"
+      width: Math.min(implicitWidth, root.maxTextWidth)
+      elide: Text.ElideRight
       color: root.pillColor
       font.family: Style.font.family
       font.pixelSize: root.compact ? Style.font.caption : Style.font.bodySmall

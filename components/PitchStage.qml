@@ -81,7 +81,7 @@ Item {
 
     // 0' - 45' - 90' Match Timeline Ribbon with exact minute ticks
     Item {
-      visible: !root.scoreHidden && (root.currentMinute > 0 || (root.events && ((root.events.goals && root.events.goals.length > 0) || (root.events.redCards && root.events.redCards.length > 0))))
+      visible: !root.scoreHidden && (root.currentMinute > 0 || !!(root.events && ((root.events.goals && root.events.goals.length > 0) || (root.events.redCards && root.events.redCards.length > 0))))
       Layout.fillWidth: true
       implicitHeight: Style.space(28)
 
