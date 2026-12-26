@@ -5,6 +5,7 @@
   <p>
     <a href="https://github.com/basecamp/omarchy">Omarchy</a> ·
     <a href="#install">Install</a> ·
+    <a href="#getting-started">Get started</a> ·
     <a href="#configuration">Configure</a> ·
     <a href="#development">Development</a>
   </p>
@@ -15,13 +16,15 @@
   </p>
 </div>
 
-> **This is a personal copy** (`calavan.omasports`) of [Miguel's OmaSports 2.0](https://github.com/27mfp/miguel.omasports).
-> It adds six college sports, a one-click sport bar, and fixes. See [LOCAL-FORK.md](LOCAL-FORK.md) for
-> what differs and how to install, update, test and go back.
+> **This is a fork** (`calavan.omasports`) of [Miguel's OmaSports 2.0](https://github.com/27mfp/miguel.omasports).
+> It adds six college sports, a one-click sport bar, team search and fixes.
+> [LOCAL-FORK.md](LOCAL-FORK.md) lists what differs.
 
-![OmaSports v2.0 Broadcast Command Center preview](preview.png)
-
-<p align="center"><sub>Native v2.0 UI preview captured on an isolated headless Wayland display using deterministic demo data.</sub></p>
+<p align="center">
+  <img src="docs/screenshots/schedule.png" alt="Schedule view with a live soccer match" width="48%">
+  <img src="docs/screenshots/settings.png" alt="Settings view with sport switches and team search" width="48%">
+</p>
+<p align="center"><sub>Shown with sample data.</sub></p>
 
 ## Overview
 
@@ -62,13 +65,51 @@ Provider data is public and may change, be rate-limited, or be temporarily unava
 
 ## Install
 
-Run `node install-local.mjs` from this folder. See [LOCAL-FORK.md](LOCAL-FORK.md).
+You need [Omarchy](https://omarchy.org) 4.5 or newer. In a terminal, run:
 
-To remove it:
+```bash
+omarchy plugin add https://github.com/Calavan/omasports-custom --enable
+```
+
+Omarchy asks you to confirm, then where on the bar to put it. No account or API key is needed.
+Plugins run as ordinary code inside the Omarchy shell, so read the source first if you are unsure.
+
+**Update:**
+
+```bash
+omarchy plugin update calavan.omasports
+omarchy restart shell
+```
+
+**Remove:**
 
 ```bash
 omarchy plugin remove calavan.omasports
 ```
+
+Your settings stay in `~/.config/omarchy/calavan.omasports.json` and cached scores in
+`~/.cache/omarchy-calavan-omasports/`. Delete both for a clean slate.
+
+This fork has its own ID and settings, separate from the original `miguel.omasports`. If you have both,
+turn the original off with `omarchy plugin disable miguel.omasports` to avoid duplicate alerts.
+
+## Getting started
+
+1. **Open it.** Click the sports icon on the bar.
+2. **Choose your sports.** Click the gear, then switch sports on or off under Pro Sports and College Sports.
+3. **Follow teams.** Pick a sport at the top, click the gear, and search under Followed Teams. Click a team to
+   follow it, and again to stop. For soccer, choose your leagues there too.
+4. **Open ★ Matchday.** It gathers every followed team's games from all sports: live first, then the next 14 days,
+   then results from the last 3 days.
+
+When a followed team plays, its live score appears on the bar. Click a game for details.
+
+**Don't want spoilers?** Press `s` or click the eye to hide scores, or have Settings hide recent results
+automatically.
+
+**Something wrong?** Press `r` to refresh, then try `omarchy restart shell`. If it persists,
+[open an issue](https://github.com/Calavan/omasports-custom/issues) and include the text from
+**Settings → Copy diagnostic info**.
 
 ## Configuration
 

@@ -1,6 +1,6 @@
 # OmaSports Custom (`calavan.omasports`)
 
-A personal copy of [Miguel's OmaSports](https://github.com/27mfp/miguel.omasports), restarted from its
+A fork of [Miguel's OmaSports](https://github.com/27mfp/miguel.omasports), restarted from its
 2.0.0 release (branch `custom-2.0`).
 
 ## What differs from 2.0
