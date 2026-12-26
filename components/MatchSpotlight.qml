@@ -24,6 +24,7 @@ Rectangle {
   Theme { id: theme; userReduceMotion: !!(root.service && root.service.reduceMotion) }
 
   readonly property string sport: root.match ? String(root.match.sport || "football") : "football"
+  readonly property string family: Fmt.sportFamily(root.sport)
   readonly property bool isLive: !!(root.match && root.match.status === "live")
   readonly property bool isFinished: !!(root.match && root.match.status === "finished")
   readonly property bool scoreHidden: !!(root.service && root.match && root.service.isMatchScoreHidden(root.match))
@@ -172,7 +173,8 @@ Rectangle {
         PlainText {
           visible: !root.isLive
           Layout.alignment: Qt.AlignHCenter
-          text: root.match ? (root.match.statusReason || Model.formatMatchDate(root.match.time)) : ""
+          // Providers describe the start in US Eastern time; show the local day.
+          text: !root.match ? "" : (root.match.status === "upcoming" ? Model.formatMatchDate(root.match.time) : (root.match.statusReason || Model.formatMatchDate(root.match.time)))
           color: theme.mutedText
           font.family: Style.font.family; font.pixelSize: Style.font.caption; font.features: theme.tnumFeatures
         }
@@ -228,7 +230,7 @@ Rectangle {
     }
 
     Loader {
-      visible: root.sport === "mlb" && (root.isLive || root.isFinished)
+      visible: root.family === "mlb" && (root.isLive || root.isFinished)
       active: visible
       Layout.fillWidth: true
       sourceComponent: Component {
@@ -240,7 +242,7 @@ Rectangle {
     }
 
     Loader {
-      visible: root.sport === "nfl" && (root.isLive || root.isFinished)
+      visible: root.family === "nfl" && (root.isLive || root.isFinished)
       active: visible
       Layout.fillWidth: true
       sourceComponent: Component {
@@ -270,7 +272,7 @@ Rectangle {
 
     // NBA / NHL Quarter/Period Linescores + Top Leaders
     ColumnLayout {
-      visible: (root.sport === "nba" || root.sport === "nhl") && !root.scoreHidden && (root.isLive || root.isFinished)
+      visible: (root.family === "nba" || root.family === "nhl") && !root.scoreHidden && (root.isLive || root.isFinished)
       Layout.fillWidth: true
       spacing: Style.space(5)
 
@@ -278,7 +280,7 @@ Rectangle {
         visible: !!(root.match && root.match.linescores && root.match.linescores.home && root.match.linescores.home.length > 0)
         Layout.fillWidth: true; spacing: Style.space(6)
         PlainText {
-          text: root.sport === "nba" ? "QUARTERS" : "PERIODS"
+          text: root.sport === "ncaam" ? "HALVES" : (root.family === "nba" ? "QUARTERS" : "PERIODS")
           color: theme.subtleText; font.family: Style.font.family; font.pixelSize: Math.max(8, Style.font.caption - 1); font.bold: true
         }
         Repeater {
@@ -289,7 +291,7 @@ Rectangle {
             radius: 4; color: theme.elevatedColor
             PlainText {
               id: qTxt; anchors.centerIn: parent
-              text: (root.sport === "nba" ? "Q" : "P") + (index + 1) + " " + root.match.linescores.home[index] + "-" + root.match.linescores.away[index]
+              text: (root.sport === "ncaam" ? "H" : (root.family === "nba" ? "Q" : "P")) + (index + 1) + " " + root.match.linescores.home[index] + "-" + root.match.linescores.away[index]
               color: Commons.Color.foreground
               font.family: Style.font.family; font.pixelSize: Style.font.caption; font.features: theme.tnumFeatures
             }

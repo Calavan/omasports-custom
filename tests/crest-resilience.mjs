@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// S-Tier Crest Cache Resilience & 404/Corrupt Image Fallbacks Suite for miguel.omasports
+// S-Tier Crest Cache Resilience & 404/Corrupt Image Fallbacks Suite for calavan.omasports
 // Pure cache-key/monogram/URL contracts. Real image behavior is exercised by
 // tests/compatibility.mjs against production QML; malformed PNGs by security-hardening.mjs.
 import { readFileSync } from "node:fs"

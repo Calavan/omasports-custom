@@ -1,6 +1,6 @@
 .cache/
 *.log
-sports-favorites.json
+calavan.omasports.json
 .DS_Store
 test-artifacts/
 __pycache__/

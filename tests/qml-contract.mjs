@@ -39,7 +39,7 @@ assert.match(service, /state-write/, "state writes must route through hardened d
 assert.match(service, /function setNotifications\(enabled: bool\)/, "IPC must expose deterministic notification setter")
 assert.match(service, /function setMockMode\(enabled: bool\)/, "IPC must expose runtime mock mode switch")
 assert.match(service, /function getDiagnostics\(\): string/, "IPC must expose sanitized diagnostics")
-assert.match(barWidget, /serviceFor\("miguel\.omasports"\)/, "BarWidget must bind to singleton Service")
+assert.match(barWidget, /serviceFor\("calavan\.omasports"\)/, "BarWidget must bind to singleton Service")
 assert.match(barWidget, /hasVerticalPill/, "BarWidget must support vertical-bar stacked score pill")
 assert.match(hud, /WlrKeyboardFocus\.None/, "Matchday HUD must never steal keyboard focus")
 assert.match(hud, /barSizeFor/, "Matchday HUD must use dynamic barSizeFor clearance")
@@ -92,5 +92,8 @@ assert.match(settingsView, /Copy diagnostic info/, "SettingsView must expose dia
 assert.match(diagnostics, /function errorCode\(/, "diagnostics must map raw errors to stable codes")
 assert.doesNotMatch(diagnostics, /userHome|secureHome|savedState|selectedTeamIds/, "diagnostics must not read personal paths or favorites")
 assert.match(policy, /function nextPollDelay\(/, "polling policy must live outside Panel.qml")
+
+// Omarchy hides a WidgetButton with empty text unless this is set.
+assert.match(readFileSync(new URL("../BarWidget.qml", import.meta.url), "utf8"), /hasVisualContent: true/, "bar icon would be invisible")
 
 console.log("QML cross-file contract passed (v2.0 modular UI, singleton worker, deduplicated hero, bounded I/O, diagnostics)")

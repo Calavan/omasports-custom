@@ -320,6 +320,14 @@ function tireColor(compound) {
 
 // Primary + secondary team colors for Heraldic Shield cold-cache rendering
 // (zero trademarked club logos committed in repository!).
+// College sports use the icon of the pro sport they share rules with.
+ICONS.ncaaf = ICONS.nfl
+ICONS.ncaam = ICONS.nba
+ICONS.ncaaw = ICONS.nba
+ICONS.ncaab = ICONS.mlb
+ICONS.ncaas = ICONS.mlb
+ICONS.ncaah = ICONS.nhl
+
 var TEAM_COLORS = {
   // Football
   "9825": ["#EF0107", "#063672"], // Arsenal
@@ -376,8 +384,10 @@ function teamPalette(teamId, abbr, teamName, sport) {
   var abKey = String(abbr || "").toUpperCase()
   if (sp && abKey && TEAM_COLORS[sp + ":" + abKey]) return TEAM_COLORS[sp + ":" + abKey]
   if (sp && idKey && TEAM_COLORS[sp + ":" + idKey]) return TEAM_COLORS[sp + ":" + idKey]
-  if (idKey && TEAM_COLORS[idKey]) return TEAM_COLORS[idKey]
-  if (abKey && TEAM_COLORS[abKey]) return TEAM_COLORS[abKey]
+  if (sp.indexOf("ncaa") !== 0) {
+    if (idKey && TEAM_COLORS[idKey]) return TEAM_COLORS[idKey]
+    if (abKey && TEAM_COLORS[abKey]) return TEAM_COLORS[abKey]
+  }
   // Deterministic attractive pair from team name hash
   var seed = String(teamName || abbr || teamId || "OMA")
   var hash = 0

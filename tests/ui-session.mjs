@@ -37,15 +37,15 @@ try {
     mlb: { teamIds: ["2", "10", "1"], teamName: "Boston Red Sox", standingsGroup: "American League" },
     nhl: { teamIds: ["1", "2"], teamName: "Boston Bruins", standingsGroup: "Eastern Conference" }
   }
-  writeFileSync(join(home, ".config", "omarchy", "sports-favorites.json"), JSON.stringify(preferences))
+  writeFileSync(join(home, ".config", "omarchy", "calavan.omasports.json"), JSON.stringify(preferences))
   const systemShell = join(process.env.OMARCHY_PATH || "/usr/share/omarchy", "shell")
   for (const name of ["Commons", "Ui"]) cpSync(join(systemShell, name), join(shell, name), { recursive: true })
   // The host's cross-output dismiss windows would intercept real desktop
   // clicks during headless tests. Disable them only in this private host.
   const keyboardPanel = join(shell, "Ui", "KeyboardPanel.qml")
   const keyboardSource = readFileSync(keyboardPanel, "utf8")
-  const dismissModel = "model: root.open ? Quickshell.screens : []"
-  if (!keyboardSource.includes(dismissModel)) throw new Error("Headless dismissal isolation contract changed")
+  const dismissModel = /model: root\.open (?:&& !root\.yielding )?\? Quickshell\.screens : \[\]/
+  if (!dismissModel.test(keyboardSource)) throw new Error("Headless dismissal isolation contract changed")
   writeFileSync(keyboardPanel, keyboardSource.replace(dismissModel, "model: []"))
   const runtimeFiles = ref ? listRuntimeFilesAtRef(ref, repository) : listRuntimeFiles(repository)
   for (const name of runtimeFiles) {
@@ -78,7 +78,7 @@ try {
   let ready = false
   for (let attempt = 0; attempt < 50; attempt++) {
     await sleep(100)
-    const check = spawnSync("omarchy-shell", ["miguel.omasports", "getSuppressFocus"], { env, encoding: "utf8" })
+    const check = spawnSync("omarchy-shell", ["calavan.omasports", "getSuppressFocus"], { env, encoding: "utf8" })
     if (check.status === 0 && check.stdout.trim() === "true") { ready = true; break }
     if (host.exitCode !== null) break
   }

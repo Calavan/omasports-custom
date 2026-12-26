@@ -15,8 +15,8 @@ import "components"
 // singleton Service binding, Vim keyboard router, and a pinned 24px footer.
 Panel {
   id: root
-  moduleName: "miguel.omasports"
-  ipcTarget: "miguel.omasports"
+  moduleName: "calavan.omasports"
+  ipcTarget: "calavan.omasports"
   manageIpc: false
 
   readonly property string pluginVersion: "2.0.0"
@@ -72,10 +72,13 @@ Panel {
     return JSON.stringify({ x: panel.cardOrigin.x, y: panel.cardOrigin.y, width: panel.contentWidth, height: panel.contentHeight })
   }
 
+  property var currentView: null
+  function testMoveCursor(steps) { if (currentView && currentView.moveCursor) currentView.moveCursor(steps) }
+  function testViewState() { return JSON.stringify(currentView && currentView.testState ? currentView.testState() : {}) }
+
   onOpenedChanged: {
     if (service) {
       if (root.suppressFocus) service.suppressFocus = true
-      service.reconcileMonitoring()
     }
   }
 
@@ -120,6 +123,9 @@ Panel {
       PanelKeyCatcher {
         id: keyCatcher
         anchors.fill: parent
+        // Let the settings search box receive typing
+        blocked: !!(viewLoader.item && viewLoader.item.editing === true)
+        onBlockedChanged: if (!blocked) Qt.callLater(function() { if (root.opened) keyCatcher.forceActiveFocus() })
         readonly property bool twoColumn: width >= Style.space(500)
 
         Component.onCompleted: panel.focusTarget = keyCatcher
@@ -150,7 +156,7 @@ Panel {
           else if (text === "[") root.service.cycleSport(-1)
           else if (text === "]") root.service.cycleSport(1)
           else if (text === "0") root.service.switchSport("matchday")
-          else if (text >= "1" && text <= "6") root.service.switchSport(Fmt.SPORT_ORDER[parseInt(text, 10) - 1])
+          else if (text >= "1" && text <= "9") root.service.switchSport(root.service.enabledSports[parseInt(text, 10) - 1])
         }
 
         ColumnLayout {
@@ -178,6 +184,7 @@ Panel {
               if (root.service.tabIndex === 2) return Qt.resolvedUrl("views/StandingsView.qml")
               return Qt.resolvedUrl("views/FixturesView.qml")
             }
+            onItemChanged: root.currentView = item
             onLoaded: {
               if (!item) return
               if ("service" in item) item.service = Qt.binding(function() { return root.service })
@@ -206,6 +213,7 @@ Panel {
                   text: {
                     if (!root.service) return "SYNC"
                     if (root.service.statusBannerText) return root.service.statusBannerText
+                    if (root.service.errorMessage) return root.service.errorMessage
                     var mode = root.service.liveCount > 0 ? "LIVE" : (root.service.loadedFromCache ? "CACHED" : "SYNCED")
                     return mode + " · " + Fmt.relativeAgeText(root.service.lastUpdated)
                   }

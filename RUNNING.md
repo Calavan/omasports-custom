@@ -7,24 +7,18 @@ plugin directory, and `secure_io.py` runs on the system `python3`.
 ## Install the working tree into the live bar
 
 ```bash
-omarchy plugin validate .
-install_dir="$HOME/.config/omarchy/plugins/miguel.omasports"
-mkdir -p "$install_dir"
-command cp -f -- *.qml *.py SportsModel.js manifest.json icon.svg icon.png "$install_dir/"
-omarchy-shell shell rescanPlugins
-omarchy plugin enable miguel.omasports --section right   # or left / center
-# Restart only if your host does not reload changed components; see below.
+node install-local.mjs     # checks, backs up the installed copy, then replaces it
+omarchy restart shell      # loads the new code
 ```
 
-For a copied installation, re-run the `cp` line after editing code, then
-rescan plugins to load the updated QML.
+See [LOCAL-FORK.md](LOCAL-FORK.md) for going back to the previous copy.
 
 Some development installations link the plugin directory to the checkout.
 Check with:
 
 ```bash
-ls -ld "$HOME/.config/omarchy/plugins/miguel.omasports"
-readlink -f "$HOME/.config/omarchy/plugins/miguel.omasports"
+ls -ld "$HOME/.config/omarchy/plugins/calavan.omasports"
+readlink -f "$HOME/.config/omarchy/plugins/calavan.omasports"
 ```
 
 If the plugin directory points to this checkout, skip `mkdir` and `cp`.
@@ -39,15 +33,15 @@ checks a source revision before capturing, so it refuses to test stale code.
 Rescanning can close plugin panels, and restarting briefly redraws the bar.
 `command cp -f` bypasses an interactive `cp` alias for copied installations.
 
-Remove with `omarchy plugin remove miguel.omasports`.
+Remove with `omarchy plugin remove calavan.omasports`.
 
 ## Poke it without opening the panel
 
 ```bash
-omarchy-shell miguel.omasports getActiveSport
-omarchy-shell miguel.omasports sport mlb      # football f1 nba nfl mlb nhl
-omarchy-shell miguel.omasports refresh
-omarchy-shell miguel.omasports route fixtures # opens the panel on that tab
+omarchy-shell calavan.omasports getActiveSport
+omarchy-shell calavan.omasports sport mlb      # football f1 nba nfl mlb nhl ncaaf ncaam ncaaw ncaab ncaas ncaah
+omarchy-shell calavan.omasports refresh
+omarchy-shell calavan.omasports route fixtures # opens the panel on that tab
 ```
 
 Logs: `journalctl --user -f | grep omasports`.

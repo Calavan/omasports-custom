@@ -24,6 +24,7 @@ Item {
 
   readonly property var filteredMatches: {
     var base = Fmt.dedupeMatches(root.allMatches, root.heroMatch ? root.heroMatch.id : "")
+    if (root.service && root.service.activeSport !== "f1") base = Fmt.orderSchedule(base, root.service.savedState)
     var sec = root.service ? root.service.scheduleSubSection : "all"
     if (sec === "upcoming") return base.filter(function(m) { return m.status === "upcoming" || m.status === "live" })
     if (sec === "recent") return base.filter(function(m) { return m.status === "finished" })
@@ -34,6 +35,10 @@ Item {
     if (filteredMatches.length === 0) return
     cursorIndex = Math.max(0, Math.min(filteredMatches.length - 1, cursorIndex + delta))
     scheduleList.positionViewAtIndex(cursorIndex, ListView.Contain)
+  }
+
+  function testState() {
+    return { cursor: cursorIndex, rows: filteredMatches.length, y: scheduleList.contentY - scheduleList.originY, overflow: scheduleList.contentHeight - scheduleList.height }
   }
 
   function activateCursor() {

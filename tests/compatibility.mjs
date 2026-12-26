@@ -11,7 +11,7 @@ import { listRuntimeFiles } from "./stage-files.mjs"
 const directory = mkdtempSync(join(tmpdir(), "omasports-compatibility-"))
 try {
   mkdirSync(join(directory, "sports"))
-  const cache = join(directory, ".cache", "omarchy-omasports", "logos")
+  const cache = join(directory, ".cache", "omarchy-calavan-omasports", "logos")
   mkdirSync(cache, { recursive: true })
   copyFileSync(new URL("../icon.png", import.meta.url), join(cache, "football-9825.png"))
   for (const name of ["Commons", "Ui"])

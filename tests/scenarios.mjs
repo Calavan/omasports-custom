@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// S-Tier Chaos & Edge-Case Scenario Test Suite for miguel.omasports
+// S-Tier Chaos & Edge-Case Scenario Test Suite for calavan.omasports
 // Validates resilience under unusual match states, provider outages, and extreme data.
 import { readFileSync } from "node:fs"
 import assert from "node:assert/strict"

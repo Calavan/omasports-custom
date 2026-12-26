@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "../SportsModel.js" as Model
 import "../assets/SportsAtlas.js" as Atlas
+import "../stores/Formatters.js" as Fmt
 import ".."
 
 // Broadcast Standings Table:
@@ -20,9 +21,20 @@ ColumnLayout {
 
   Theme { id: theme; userReduceMotion: !!(root.service && root.service.reduceMotion) }
 
+  function testState() { return { group: activeGroup, rows: rows.length } }
+
   readonly property string sport: root.service ? root.service.activeSport : "football"
   readonly property bool isF1: sport === "f1"
   readonly property bool isFootball: sport === "football"
+  readonly property bool isCollege: Fmt.isCollegeSport(sport)
+  // Last column. ESPN gives no useful points or games-behind for colleges, so
+  // show the conference record, or the draws in hockey, or the run difference.
+  readonly property string lastColumn: {
+    if (isF1 || isFootball || sport === "nhl") return "PTS"
+    if (!isCollege) return "GB"
+    if (rows.some(function(r) { return !!r.conf })) return "CONF"
+    return Fmt.sportFamily(sport) === "nhl" ? "TIES" : "DIFF"
+  }
   readonly property var standingsMap: root.service ? (root.service.standingsMap || ({})) : ({})
   readonly property var groupNames: Object.keys(standingsMap)
   readonly property string activeGroup: {
@@ -36,35 +48,49 @@ ColumnLayout {
 
   spacing: Style.space(6)
 
-  // Group / Conference / Drivers-Constructors selector strip
-  RowLayout {
+  // Group / Conference / Drivers-Constructors strip. Scrolls sideways, since
+  // college basketball has 32 conferences.
+  ListView {
+    id: groupStrip
     visible: root.groupNames.length > 1
     Layout.fillWidth: true
     Layout.topMargin: Style.space(8)
+    Layout.preferredHeight: Style.space(22)
+    orientation: ListView.Horizontal
     spacing: Style.space(4)
+    clip: true
+    boundsBehavior: Flickable.StopAtBounds
+    model: root.groupNames
+    currentIndex: root.groupNames.indexOf(root.activeGroup)
+    highlightMoveDuration: theme.animDuration(150)
+    onCurrentIndexChanged: Qt.callLater(function() { groupStrip.positionViewAtIndex(groupStrip.currentIndex, ListView.Contain) })
 
-    Repeater {
-      model: root.groupNames
-      delegate: Rectangle {
-        required property string modelData
-        readonly property bool active: root.activeGroup === modelData
-        implicitHeight: Style.space(22)
-        implicitWidth: Math.min(Style.space(180), grpLbl.implicitWidth + Style.space(14))
-        radius: 4
-        color: active ? Util.alpha(Commons.Color.accent, 0.18) : theme.surfaceColor
-        border.width: active ? 1 : 0; border.color: Util.alpha(Commons.Color.accent, 0.5)
+    delegate: Rectangle {
+      required property string modelData
+      readonly property bool active: root.activeGroup === modelData
+      height: Style.space(22)
+      width: Math.min(Style.space(180), grpLbl.implicitWidth + Style.space(14))
+      radius: 4
+      color: active ? Util.alpha(Commons.Color.accent, 0.18) : theme.surfaceColor
+      border.width: active ? 1 : 0; border.color: Util.alpha(Commons.Color.accent, 0.5)
 
-        PlainText {
-          id: grpLbl; anchors.centerIn: parent; width: parent.width - Style.space(8)
-          horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-          text: modelData
-          color: active ? Commons.Color.accent : theme.mutedText
-          font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: active
-        }
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (root.service) root.service.standingsGroup = modelData }
+      PlainText {
+        id: grpLbl; anchors.centerIn: parent; width: Math.min(implicitWidth, Style.space(166))
+        horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+        text: root.isFootball || root.isF1 ? modelData : Fmt.shortGroupName(modelData)
+        color: active ? Commons.Color.accent : theme.mutedText
+        font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: active
+      }
+      MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (root.service) root.service.selectStandingsGroup(modelData) }
+    }
+
+    WheelHandler {
+      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+      onWheel: function(event) {
+        var step = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+        groupStrip.contentX = Math.max(0, Math.min(groupStrip.contentWidth - groupStrip.width, groupStrip.contentX - step))
       }
     }
-    Item { Layout.fillWidth: true }
   }
 
   // Proportional Table Header (GridLayout — never clips at 1.5x or 2x!)
@@ -94,7 +120,7 @@ ColumnLayout {
     PlainText { visible: !root.isF1 && !root.isFootball; text: "L"; color: theme.subtleText; Layout.preferredWidth: Style.space(24); horizontalAlignment: Text.AlignRight; font.family: Style.font.family; font.pixelSize: Math.max(9, Style.font.caption - 1); font.bold: true }
     PlainText { visible: !root.isF1 && !root.isFootball; text: "PCT"; color: theme.subtleText; Layout.preferredWidth: Style.space(36); horizontalAlignment: Text.AlignRight; font.family: Style.font.family; font.pixelSize: Math.max(9, Style.font.caption - 1); font.bold: true }
 
-    PlainText { text: root.isF1 || root.isFootball || root.sport === "nhl" ? "PTS" : "GB"; color: Commons.Color.accent; Layout.preferredWidth: Style.space(42); horizontalAlignment: Text.AlignRight; font.family: Style.font.family; font.pixelSize: Math.max(9, Style.font.caption - 1); font.bold: true }
+    PlainText { text: root.lastColumn; color: Commons.Color.accent; Layout.preferredWidth: Style.space(42); horizontalAlignment: Text.AlignRight; font.family: Style.font.family; font.pixelSize: Math.max(9, Style.font.caption - 1); font.bold: true }
   }
 
   Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.hairlineColor }
@@ -246,9 +272,14 @@ ColumnLayout {
 
         // Points / Games Behind column
         PlainText {
-          text: root.isF1
-            ? String(ptsInt)
-            : (root.isFootball || root.sport === "nhl" ? String(modelData.pts || "0") : String(modelData.gb || "–"))
+          text: {
+            if (root.isF1) return String(ptsInt)
+            if (root.lastColumn === "PTS") return String(modelData.pts || "0")
+            if (root.lastColumn === "CONF") return String(modelData.conf || "–")
+            if (root.lastColumn === "TIES") return String(modelData.draws || 0)
+            if (root.lastColumn === "DIFF") return String(modelData.gd || "–")
+            return String(modelData.gb || "–")
+          }
           color: Commons.Color.foreground
           Layout.preferredWidth: Style.space(42); horizontalAlignment: Text.AlignRight
           font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; font.bold: true; font.features: theme.tnumFeatures

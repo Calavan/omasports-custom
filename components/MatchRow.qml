@@ -92,11 +92,20 @@ Item {
           maximumLineCount: 1
         }
 
+        PlainText {
+          readonly property string day: root.isLive || !root.match ? "" : Fmt.dayLabel(root.match.time, Date.now())
+          visible: day !== ""
+          Layout.fillWidth: true
+          text: day
+          color: theme.subtleText; elide: Text.ElideRight
+          font.family: Style.font.family; font.pixelSize: Math.max(8, Style.font.caption - 2)
+        }
+
         Row {
           visible: root.showSportBadge
           spacing: Style.space(3)
           VectorIcon { name: root.sport; iconSize: Style.space(10); color: theme.subtleText; anchors.verticalCenter: parent.verticalCenter }
-          PlainText { text: Fmt.sportLabel(root.sport); color: theme.subtleText; font.family: Style.font.family; font.pixelSize: Math.max(8, Style.font.caption - 2) }
+          PlainText { text: Fmt.sportBadgeLabel(root.sport); color: theme.subtleText; font.family: Style.font.family; font.pixelSize: Math.max(8, Style.font.caption - 2) }
         }
       }
 
@@ -131,7 +140,7 @@ Item {
           }
           // Miniature 16x16 rotated 3-base MLB diamond strictly matching DiamondWidget (top=2nd, right=1st, left=3rd)
           Item {
-            visible: root.sport === "mlb" && root.isLive && !!(root.match && root.match.situation)
+            visible: Fmt.sportFamily(root.sport) === "mlb" && root.isLive && !!(root.match && root.match.situation)
             Layout.preferredWidth: Style.space(18)
             Layout.preferredHeight: Style.space(16)
             Layout.alignment: Qt.AlignVCenter

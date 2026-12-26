@@ -10,7 +10,7 @@ import "components"
 // multi-monitor bars NEVER duplicate Python workers or network requests.
 BarWidget {
   id: root
-  moduleName: "miguel.omasports"
+  moduleName: "calavan.omasports"
   Theme { id: theme; userReduceMotion: !!(root.service && root.service.reduceMotion) }
 
   // Resolve singleton Service (Omarchy 4.5 shell.serviceFor -> ServiceStore fallback)
@@ -18,7 +18,7 @@ BarWidget {
   readonly property var service: {
     var shellObj = root.bar && root.bar.shell
     if (shellObj && typeof shellObj.serviceFor === "function") {
-      var svc = shellObj.serviceFor("miguel.omasports")
+      var svc = shellObj.serviceFor("calavan.omasports")
       if (svc) return svc
     }
     return _storeService
@@ -85,6 +85,8 @@ BarWidget {
     bar: root.bar
     text: ""
     labelVisible: false
+    // Without text, Omarchy hides the button unless told it draws its own icon.
+    hasVisualContent: true
     active: root.opened
     fixedWidth: root.hasHorizontalTicker ? (hTickerRow.implicitWidth + Style.space(14)) : (root.vertical ? -1 : Style.bar.iconSlot)
     fixedHeight: root.hasVerticalPill ? (vPillCol.implicitHeight + Style.space(8)) : (root.vertical ? Style.bar.iconSlot : -1)

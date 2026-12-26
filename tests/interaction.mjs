@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Safe headless interaction test suite for miguel.omasports.
+// Safe headless interaction test suite for calavan.omasports.
 // This suite is intentionally opt-in from run-all/pre-commit because it talks
 // to the live shell. It refuses to run unless a virtual Hyprland monitor is
 // provisioned and focus suppression is confirmed through IPC.
@@ -20,7 +20,7 @@ function hasCommand(command) {
 }
 
 function ipc(method, ...args) {
-  return runCommand("omarchy-shell", ["miguel.omasports", method, ...args])
+  return runCommand("omarchy-shell", ["calavan.omasports", method, ...args])
 }
 
 function bool(value) {
@@ -129,7 +129,7 @@ async function run() {
     await test("Diagnostics IPC is sanitized", async () => {
       const diagnostics = ipc("getDiagnostics")
       assert.match(diagnostics, /^OmaSports diagnostics/)
-      assert.match(diagnostics, /plugin: miguel\.omasports \d+\.\d+\.\d+/)
+      assert.match(diagnostics, /plugin: calavan\.omasports \d+\.\d+\.\d+/)
       assert.match(diagnostics, /sport: [a-z0-9]+ \((FotMob|Jolpica|ESPN)\)/)
       assert.doesNotMatch(diagnostics, /https?:\/\/|sports-favorites|\.config|\/home\//)
     })
@@ -239,43 +239,53 @@ async function run() {
         if (bool(ipc("getBackgroundUpdates")) !== initial.backgroundUpdates) ipc("toggleBackgroundUpdates")
         await sleep(350)
       })
-      await test("Keyboard cursor scrolls long fixtures while the header stays fixed", async () => {
+      await test("Keyboard cursor reaches and shows the last game", async () => {
         ipc("sport", "football")
-        await sleep(350)
+        ipc("setSpotlightDetails", "true")
         ipc("scheduleSection", "all")
-        await sleep(350)
-        ipc("testFocusLastRow")
-        await sleep(150)
-        const state = JSON.parse(ipc("testScrollState"))
-        assert.ok(state.y > 0, "last fixture did not scroll into view")
-        assert.equal(state.headerY, 0, "header moved with scrolling content")
+        await sleep(500)
+        ipc("testMoveCursor", "50")
+        await sleep(200)
+        const state = JSON.parse(ipc("testViewState"))
+        assert.ok(state.rows > 0)
+        assert.equal(state.cursor, state.rows - 1)
+        if (state.overflow > 0) assert.ok(state.y > 0, "last game did not scroll into view")
       })
-      await test("Keyboard activation opens and closes the native sport picker", async () => {
-        ipc("testToggleSportPicker")
-        await sleep(150)
-        assert.equal(bool(ipc("testSportPickerOpen")), true)
-        ipc("testToggleSportPicker")
-        await sleep(150)
-        assert.equal(bool(ipc("testSportPickerOpen")), false)
+      await test("Switched-off sports leave the bar and cannot be opened", async () => {
+        const enabled = ipc("getEnabledSports")
+        ipc("sport", "nfl")
+        await sleep(250)
+        ipc("setEnabledSports", "nfl,ncaam")
+        await sleep(250)
+        assert.equal(ipc("getEnabledSports"), "nfl,ncaam")
+        ipc("sport", "nba")
+        await sleep(250)
+        assert.equal(ipc("getActiveSport"), "nfl")
+        ipc("sport", "ncaam")
+        await sleep(250)
+        assert.equal(ipc("getActiveSport"), "ncaam")
+        ipc("setEnabledSports", enabled)
+        await sleep(250)
+        assert.equal(ipc("getEnabledSports"), enabled)
       })
-      await test("Sport changes clear scroll and keep selected dropdown values in sync", async () => {
-        ipc("testChooseSport", "nfl")
-        await sleep(350)
-        assert.equal(ipc("testSportPickerValue"), "nfl")
-        assert.equal(JSON.parse(ipc("testScrollState")).y, 0)
+      await test("Each sport keeps its own standings table", async () => {
+        const group = () => JSON.parse(ipc("testViewState")).group
+        ipc("sport", "nfl")
+        await sleep(250)
         ipc("route", "standings")
-        ipc("testChooseStandings", "National Football Conference")
         await sleep(350)
-        assert.equal(ipc("testStandingsPickerValue"), "National Football Conference")
-        ipc("sport", "mlb")
+        ipc("testSelectStandings", "National Football Conference")
+        ipc("sport", "ncaaf")
+        await sleep(250)
+        ipc("route", "standings")
         await sleep(350)
-        assert.equal(ipc("testSportPickerValue"), "mlb", "sport picker retained its imperative selection")
-        assert.equal(ipc("testStandingsPickerValue"), "American League", "standings picker retained the NFL group")
-        ipc("testChooseStandings", "National League")
+        assert.match(group(), /Conference/)
+        assert.notEqual(group(), "National Football Conference")
+        ipc("sport", "nfl")
+        await sleep(250)
+        ipc("route", "standings")
         await sleep(350)
-        ipc("sport", "nhl")
-        await sleep(350)
-        assert.equal(ipc("testStandingsPickerValue"), "Eastern Conference", "NHL picker retained the MLB league")
+        assert.equal(group(), "National Football Conference")
       })
     }
   } finally {

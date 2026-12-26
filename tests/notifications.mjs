@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// S-Tier Notification Delivery & Rate-Limiter Test Suite for miguel.omasports
+// S-Tier Notification Delivery & Rate-Limiter Test Suite for calavan.omasports
 // Validates notification event diffing, anti-spoiler concealment, crest resolution, and queue safety.
 import { readFileSync } from "node:fs"
 import assert from "node:assert/strict"
@@ -231,7 +231,7 @@ test("notify-send argument escaping and safety termination", () => {
     return cmd
   }
 
-  const cacheRoot = "/home/user/.cache/omarchy-omasports/logos/"
+  const cacheRoot = "/home/user/.cache/omarchy-calavan-omasports/logos/"
   const maliciousItem = {
     title: "--help",
     body: "--version",
@@ -299,7 +299,7 @@ test("Rapid-fire goals are paced with 500ms delay between toasts", () => {
 // -----------------------------------------------------------------------------
 test("crestIconPath resolves to disk file or omits gracefully on cold cache", () => {
   function logoCacheDir() {
-    return Model.safeHome() + "/.cache/omarchy-omasports/logos/"
+    return Model.safeHome() + "/.cache/omarchy-calavan-omasports/logos/"
   }
 
   function crestIconPath(sport, team, knownLogoKeys) {

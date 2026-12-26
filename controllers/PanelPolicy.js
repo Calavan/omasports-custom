@@ -43,7 +43,7 @@ function shouldFastPoll(monitoringAllowed, liveCount, followedLive) {
 }
 
 function livePollIntervalMs(sport) {
-  if (sport === "nba" || sport === "nfl" || sport === "mlb" || sport === "nhl") {
+  if (sport !== "football" && sport !== "f1") {
     return 15000 // ESPN direct JSON API
   }
   return 20000 // FotMob & F1: safe edge-cache floor
@@ -54,6 +54,31 @@ function nextPollDelay(monitoringAllowed, opened, slowRefreshMs, fastPolling, sp
   if (fastPolling) return livePollIntervalMs(sport)
   if (opened) return Math.min(slowRefreshMs, 60000)
   return slowRefreshMs
+}
+
+// How long one sport may wait between fetches. Followed sports are checked even
+// when another sport is on screen, slowly until one of their games is near.
+function sportPollDelay(o) {
+  var slow = Number(o.slowRefreshMs) || 300000
+  if (o.failed) return 60000
+  if (o.followedLive || (o.viewing && o.anyLive)) return livePollIntervalMs(o.sport)
+  if (o.viewing) return Math.min(slow, 60000)
+  if (o.nextStartMs) return Math.min(slow, Math.max(60000, o.nextStartMs - o.nowMs))
+  return slow
+}
+
+// Start of the next followed game. A game a little past its start still counts,
+// because providers can take a few minutes to mark it live.
+function nextFollowedStart(followedMatches, nowMs) {
+  var best = 0
+  var list = followedMatches || []
+  for (var i = 0; i < list.length; i++) {
+    if (!list[i] || list[i].status !== "upcoming") continue
+    var t = Date.parse(String(list[i].time || ""))
+    if (isNaN(t) || t < nowMs - 3 * 3600000) continue
+    if (!best || t < best) best = t
+  }
+  return best
 }
 
 function ipcAllowed(lastIpcAt, nowMs, minGapMs) {

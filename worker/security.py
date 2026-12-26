@@ -187,24 +187,32 @@ def state_dir() -> int:
 
 
 def cache_root_dir() -> int:
-    return open_dir_chain((".cache", "omarchy-omasports"), create=True)
+    return open_dir_chain((".cache", "omarchy-calavan-omasports"), create=True)
 
 
 def logos_cache_dir() -> int:
-    return open_dir_chain((".cache", "omarchy-omasports", "logos"), create=True)
+    return open_dir_chain((".cache", "omarchy-calavan-omasports", "logos"), create=True)
 
 
 def exports_dir() -> int:
-    return open_dir_chain((".cache", "omarchy-omasports", "exports"), create=True)
+    return open_dir_chain((".cache", "omarchy-calavan-omasports", "exports"), create=True)
+
+
+def _read_legacy_state(dir_fd: int) -> bytes:
+    """First run only: start from the 1.6 favorites. That file is never written."""
+    try:
+        return read_file_at(dir_fd, "sports-favorites-calavan.omasports.json", STATE_MAX_BYTES)
+    except (FileNotFoundError, SecurityError):
+        return b""
 
 
 def state_read_envelope() -> dict[str, Any]:
     fd = state_dir()
     try:
         try:
-            raw = read_file_at(fd, "sports-favorites.json", STATE_MAX_BYTES)
+            raw = read_file_at(fd, "calavan.omasports.json", STATE_MAX_BYTES)
         except FileNotFoundError:
-            raw = b""
+            raw = _read_legacy_state(fd)
 
         backed_up = False
         decoded = raw.decode("utf-8", errors="replace")
@@ -214,7 +222,7 @@ def state_read_envelope() -> dict[str, Any]:
                 if not isinstance(parsed, dict):
                     raise ValueError("state root must be an object")
             except (ValueError, json.JSONDecodeError):
-                atomic_write_at(fd, "sports-favorites.json.corrupt", raw)
+                atomic_write_at(fd, "calavan.omasports.json.corrupt", raw)
                 backed_up = True
 
         return {"data": decoded, "backedUp": backed_up, "home": canonical_home()}
@@ -231,7 +239,7 @@ def state_write_payload(payload: str) -> None:
         raise SecurityError("state root must be a JSON object")
     fd = state_dir()
     try:
-        atomic_write_at(fd, "sports-favorites.json", raw)
+        atomic_write_at(fd, "calavan.omasports.json", raw)
     finally:
         os.close(fd)
 
@@ -416,7 +424,7 @@ def export_ics_event(
         atomic_write_at(fd, filename, payload, mode=0o600)
     finally:
         os.close(fd)
-    return os.path.join(canonical_home(), ".cache", "omarchy-omasports", "exports", filename)
+    return os.path.join(canonical_home(), ".cache", "omarchy-calavan-omasports", "exports", filename)
 
 
 def _trusted_executable(tool: str) -> str:

@@ -8,7 +8,7 @@ Architecture:
     2) Blocking stdin EOF loop exits cleanly in <1 ms when parent dies
     3) Explicit {"op":"shutdown"} NDJSON command flushes SQLite & closes sockets
 - Bounded ThreadPoolExecutor(max_workers=6) + keep-alive HTTPSConnection pool
-- SQLite WAL cache (~/.cache/omarchy-omasports/cache.sqlite) for instant SWR
+- SQLite WAL cache (~/.cache/omarchy-calavan-omasports/cache.sqlite) for instant SWR
   sport switches (<2 ms) and indexed crest scans (<2 ms).
 """
 
@@ -22,6 +22,7 @@ import signal
 import sys
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 # Under `python3 -I -S`, Python does not add the script's directory to sys.path.
@@ -33,6 +34,7 @@ if _PACKAGE_ROOT not in sys.path:
 
 from worker.cache import SportsCache  # noqa: E402
 from worker.http_pool import KeepAliveHTTPSPool  # noqa: E402
+from worker.memo import TimedCache  # noqa: E402
 from worker.providers.espn import ESPN_SPORTS, fetch_espn_round  # noqa: E402
 from worker.providers.f1 import fetch_f1_round  # noqa: E402
 from worker.providers.fotmob import fetch_football_detail, fetch_football_round  # noqa: E402
@@ -72,13 +74,21 @@ class WorkerDaemon:
     def __init__(self) -> None:
         self._pool = KeepAliveHTTPSPool()
         self._cache = SportsCache()
-        self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=6, thread_name_prefix="omasports")
+        # Requests wait for their downloads, so downloads need their own threads:
+        # sharing one pool deadlocks once every thread is a waiting request.
+        self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=12, thread_name_prefix="omasports-op")
+        self._sports = concurrent.futures.ThreadPoolExecutor(max_workers=6, thread_name_prefix="omasports-sport")
+        self._net = concurrent.futures.ThreadPoolExecutor(max_workers=12, thread_name_prefix="omasports-net")
+        self._crests = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="omasports-crest")
+        self._espn_memo = TimedCache()
+        self._team_memo = TimedCache()
         self._write_lock = threading.Lock()
         self._shutdown_event = threading.Event()
 
     def close(self) -> None:
         self._shutdown_event.set()
-        self._executor.shutdown(wait=False, cancel_futures=True)
+        for executor in (self._executor, self._sports, self._net, self._crests):
+            executor.shutdown(wait=False, cancel_futures=True)
         self._pool.close()
         self._cache.close()
 
@@ -129,22 +139,33 @@ class WorkerDaemon:
         if sport == "football":
             result = fetch_football_round(
                 self._pool,
-                self._executor,
+                self._net,
                 league_ids=[str(x) for x in (req.get("leagueIds") or ["47"])],
                 team_ids=[str(x) for x in (req.get("teamIds") or [])],
+                memo=self._team_memo,
+                force=bool(req.get("force", False)),
             )
+            if result["failedLeagues"]:
+                self._keep_failed_leagues(result)
         elif sport in ESPN_SPORTS:
             result = fetch_espn_round(
                 self._pool,
-                self._executor,
+                self._net,
                 sport_code=sport,
                 include_news=bool(req.get("includeNews", True)),
+                memo=self._espn_memo,
+                force=bool(req.get("force", False)),
             )
+            self._keep_previous(sport, result)
         elif sport == "f1":
             token = str(req.get("openf1Token") or "") if req.get("openf1TokenEnabled") else ""
-            result = fetch_f1_round(self._pool, self._executor, openf1_token=token)
+            result = fetch_f1_round(self._pool, self._net, openf1_token=token)
         else:
             raise SecurityError(f"unsupported sport: {sport}")
+
+        if sport not in ESPN_SPORTS and not result.get("matches") and not any((result.get("standings") or {}).values()):
+            # Offline: report it and keep the last good scores in the cache.
+            raise OSError("scores unavailable")
 
         result["updatedAt"] = time.time()
         self._cache.put_snapshot(sport, result)
@@ -152,19 +173,48 @@ class WorkerDaemon:
             self._cache.put_standings(sport, result["standings"])
         return result
 
+    def _keep_failed_leagues(self, result: dict[str, Any]) -> None:
+        previous = self._cache.get_snapshot("football") or {}
+        have = {m["id"] for m in result["matches"]}
+        kept = [
+            m for m in previous.get("matches") or []
+            if m.get("id") not in have and str(m.get("leagueId")) in result["failedLeagues"]
+        ]
+        result["matches"] = sorted(result["matches"] + kept, key=lambda m: str(m.get("time") or ""))
+        result["standings"] = {**(previous.get("standings") or {}), **result["standings"]}
+
+    def _keep_previous(self, sport: str, result: dict[str, Any]) -> None:
+        """Fill parts of an ESPN round that failed to download from the last good one."""
+        failed_days = result.pop("failedDays", [])
+        previous = {}
+        if failed_days or result["standings"] is None or result["news"] is None:
+            previous = self._cache.get_snapshot(sport) or {}
+        if failed_days:
+            have = {m["id"] for m in result["matches"]}
+            oldest = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%d")
+            kept = [
+                m for m in previous.get("matches") or []
+                if m.get("id") not in have and str(m.get("time") or "") >= oldest
+            ]
+            result["matches"] = sorted(result["matches"] + kept, key=lambda m: str(m.get("time") or ""))
+        if result["standings"] is None:
+            result["standings"] = previous.get("standings") or {}
+        if result["news"] is None:
+            result["news"] = previous.get("news") or []
+
     def _handle_fetch_matchday(self, req: dict[str, Any]) -> dict[str, Any]:
         sports_cfg = req.get("sports")
         if not isinstance(sports_cfg, dict) or not sports_cfg:
             return {"sports": {}, "updatedAt": time.time()}
 
         futs: dict[str, concurrent.futures.Future[dict[str, Any]]] = {}
-        for sport, cfg in list(sports_cfg.items())[:6]:
-            if sport not in {"football", "f1", "nba", "nfl", "mlb", "nhl"}:
+        for sport, cfg in list(sports_cfg.items()):
+            if sport not in {"football", "f1", *ESPN_SPORTS}:
                 continue
             sub_req = dict(cfg) if isinstance(cfg, dict) else {}
             sub_req["sport"] = sport
             sub_req.setdefault("includeNews", False)
-            futs[sport] = self._executor.submit(self._handle_fetch_sport, sub_req)
+            futs[sport] = self._sports.submit(self._handle_fetch_sport, sub_req)
 
         out: dict[str, Any] = {}
         for sport, fut in futs.items():
@@ -214,7 +264,7 @@ class WorkerDaemon:
                 except Exception:
                     return k, False
 
-            futs = [self._executor.submit(run_one, it) for it in items[:64]]
+            futs = [self._crests.submit(run_one, it) for it in items[:64]]
             for fut in futs:
                 k, ok = fut.result()
                 if k:
@@ -305,8 +355,10 @@ def main() -> int:
     daemon = WorkerDaemon()
 
     def _handle_signal(_signum: int, _frame: Any) -> None:
-        daemon.close()
-        raise SystemExit(0)
+        # No cleanup here: this can interrupt close() while it holds a lock, and
+        # waiting for that lock would hang forever. SQLite and the atomic file
+        # writes are safe to stop at any point.
+        os._exit(0)
 
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
@@ -318,4 +370,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    code = main()
+    sys.stdout.flush()
+    os._exit(code)  # do not wait for downloads nobody will read

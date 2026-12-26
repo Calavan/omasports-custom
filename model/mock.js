@@ -1,4 +1,6 @@
 .pragma library
+.import "core.js" as Core
+.import "college.js" as College
 
 // Deterministic OMASPORTS_MOCK=1 simulation for every supported sport.
 
@@ -70,7 +72,7 @@ function mockRound(sport, nowMs) {
       statusReason: state === "finished" ? "Final" : (clock || ""),
       liveTime: state === "live" ? (clock || "LIVE") : "",
       time: iso(kickoffOffset),
-      pageUrl: "https://www.espn.com/" + sportName
+      pageUrl: Core.espnPageForSport(sportName)
     }
   }
 
@@ -162,6 +164,25 @@ function mockRound(sport, nowMs) {
       espnMatch("mock-nhl-2", "nhl", "NHL", "2", "BUF", "Buffalo Sabres", "1", "BOS", "Boston Bruins", 7 * HOUR, "upcoming", [0, 0], "")
     ]
     standings = { "Eastern Conference": mockEspnTable("nhl", [["1", "BOS", "Boston Bruins"], ["2", "BUF", "Buffalo Sabres"], ["5", "DET", "Detroit Red Wings"]]), "Western Conference": mockEspnTable("nhl", [["24", "ANA", "Anaheim Ducks"], ["25", "DAL", "Dallas Stars"]]) }
+  }
+
+  if (Core.isCollegeSport(s)) {
+    var family = Core.sportFamily(s)
+    var label = Core.sportEntry(s).label
+    var picks = College.teamOptions(s, label).slice(0, 3)
+    var clock = family === "mlb" ? "Top 5th" : "8:44 - 2nd"
+    matches = [
+      espnMatch("mock-" + s + "-0", s, label, picks[0].value, "HOM", picks[0].label, picks[1].value, "AWY", picks[1].label, -60 * MIN, "live", [3, 2], clock),
+      espnMatch("mock-" + s + "-1", s, label, picks[2].value, "OTH", picks[2].label, picks[0].value, "HOM", picks[0].label, -20 * HOUR, "finished", [5, 4], "Final"),
+      espnMatch("mock-" + s + "-2", s, label, picks[1].value, "AWY", picks[1].label, picks[2].value, "OTH", picks[2].label, 6 * HOUR, "upcoming", [0, 0], "")
+    ]
+    standings = {}
+    var conferences = family === "mlb" ? ["NCAA Division I"]
+      : ["American Conference", "Atlantic Coast Conference", "Big 12 Conference", "Big Ten Conference", "Mountain West Conference", "Southeastern Conference", "Sun Belt Conference · East", "Sun Belt Conference · West"]
+    for (var ci = 0; ci < conferences.length; ci++) {
+      standings[conferences[ci]] = mockEspnTable(s, picks.map(function(p, n) { return [p.value, ["HOM", "AWY", "OTH"][n], p.label] }))
+      for (var ri = 0; ri < standings[conferences[ci]].length; ri++) standings[conferences[ci]][ri].conf = (6 - ri) + "-" + ri
+    }
   }
 
   return { matches: matches, standings: standings }

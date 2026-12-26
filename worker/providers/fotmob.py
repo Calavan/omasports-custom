@@ -18,6 +18,7 @@ import re
 from typing import Any
 
 from worker.http_pool import KeepAliveHTTPSPool
+from worker.memo import TimedCache
 from worker.security import DATA_HOSTS
 
 MAX_HTML_BYTES = 4 * 1024 * 1024
@@ -593,18 +594,27 @@ def parse_match_detail_bundle(raw: str | bytes) -> dict[str, Any]:
     }
 
 
+# Matches the limits the settings screen saves.
+MAX_LEAGUES = 12
+MAX_TEAMS = 24
+TEAM_PAGE_TTL = 120.0
+STALE_TEAM_PAGE_TTL = 6 * 3600.0  # only used when a download fails
+
+
 def fetch_football_round(
     pool: KeepAliveHTTPSPool,
     executor: concurrent.futures.ThreadPoolExecutor,
     *,
     league_ids: list[str],
     team_ids: list[str],
+    memo: TimedCache | None = None,
+    force: bool = False,
 ) -> dict[str, Any]:
     """Fetch selected FotMob leagues + followed team pages in parallel."""
-    clean_leagues = [str(lid) for lid in league_ids if str(lid).isdigit()][:6]
+    clean_leagues = [str(lid) for lid in league_ids if str(lid).isdigit()][:MAX_LEAGUES]
     if not clean_leagues:
         clean_leagues = ["47"]
-    clean_teams = [str(tid) for tid in team_ids if str(tid).isdigit()][:6]
+    clean_teams = [str(tid) for tid in team_ids if str(tid).isdigit()][:MAX_TEAMS]
 
     def get_league(lid: str) -> tuple[str, dict[str, Any] | None]:
         url = f"https://www.fotmob.com/leagues/{lid}/overview"
@@ -616,11 +626,18 @@ def fetch_football_round(
 
     def get_team(tid: str) -> list[dict[str, Any]]:
         url = f"https://www.fotmob.com/teams/{tid}/overview"
+        cached = memo.get(url, TEAM_PAGE_TTL) if memo is not None and not force else None
+        # A team that is playing is read fresh on every poll.
+        if cached is not None and not any(m["status"] == "live" for m in cached):
+            return cached
         try:
             _, _, raw = pool.get(url, allowed_hosts=DATA_HOSTS, max_bytes=MAX_HTML_BYTES, timeout=14.0, user_agent=FOTMOB_UA)
-            return parse_team_page(raw, tid)
+            team_matches = parse_team_page(raw, tid)
+            if memo is not None and team_matches:
+                memo.put(url, team_matches)
+            return team_matches
         except Exception:
-            return []
+            return (memo.get(url, STALE_TEAM_PAGE_TTL) if memo is not None else None) or []
 
     league_futs = [executor.submit(get_league, lid) for lid in clean_leagues]
     team_futs = [executor.submit(get_team, tid) for tid in clean_teams]

@@ -15,19 +15,23 @@
   </p>
 </div>
 
+> **This is a personal copy** (`calavan.omasports`) of [Miguel's OmaSports 2.0](https://github.com/27mfp/miguel.omasports).
+> It adds six college sports, a one-click sport bar, and fixes. See [LOCAL-FORK.md](LOCAL-FORK.md) for
+> what differs and how to install, update, test and go back.
+
 ![OmaSports v2.0 Broadcast Command Center preview](preview.png)
 
 <p align="center"><sub>Native v2.0 UI preview captured on an isolated headless Wayland display using deterministic demo data.</sub></p>
 
 ## Overview
 
-OmaSports v2.0 is a native Omarchy bar plugin (`kinds: ["service", "bar-widget"]`) built for instant, zero-clutter sports tracking across **Football, Formula 1, NBA, NFL, MLB, and NHL** — with zero accounts, zero API keys, and zero external Python packages.
+OmaSports v2.0 is a native Omarchy bar plugin (`kinds: ["service", "bar-widget"]`) built for instant, zero-clutter sports tracking across **soccer, Formula 1, NBA, NFL, MLB, NHL, and college football, basketball, baseball, softball and hockey** — with zero accounts, zero API keys, and zero external Python packages.
 
-A single persistent Python stdlib NDJSON worker (`worker/omasports_worker.py`) backed by a local SQLite WAL cache (`~/.cache/omarchy-omasports/cache.sqlite`) powers a singleton `Service.qml`, stateless multi-monitor `BarWidget.qml`, lazy `Panel.qml`, floating `MatchdayHud`, and fuzzy `CommandPalette`.
+A single persistent Python stdlib NDJSON worker (`worker/omasports_worker.py`) backed by a local SQLite WAL cache (`~/.cache/omarchy-calavan-omasports/cache.sqlite`) powers a singleton `Service.qml`, stateless multi-monitor `BarWidget.qml`, lazy `Panel.qml`, floating `MatchdayHud`, and fuzzy `CommandPalette`.
 
 ## Features
 
-- **Unified `★ Matchday` Feed** — Aggregate live, today, upcoming, and finished games for all your followed teams and drivers across all six sports in one deduplicated feed.
+- **Unified `★ Matchday` Feed** — Aggregate live, today, upcoming, and finished games for all your followed teams and drivers across all sports in one deduplicated feed (the last 3 days and the next 14).
 - **Sport-Native GPU Visuals (`Shape.CurveRenderer`)** — Zero color emojis anywhere in the UI:
   - **Football (`PitchStage`)**: 0'–45'–90' timeline ribbon with exact goal/card ticks, amber VAR check banner, `Overview` (All/1H/2H stats & scorers), `Momentum & xG` (mirrored pressure wave + half-pitch xG shotmap), and `Lineup` formation view.
   - **Formula 1 (`CircuitMap`)**: 24+ vector circuit outlines (`assets/SportsAtlas.js`), live free ESPN F1 P1–P22 running order tower with 3px constructor livery bars, weekend session timetable (`FP1`–`RACE`), and post-session OpenF1 tire strategy stint bars (`S/M/H/I/W`).
@@ -52,27 +56,18 @@ See [the changelog](CHANGELOG.md) for full `2.0.0` release notes and [RUNNING.md
 | NFL | Live 100-yd drive state, Red Zone, timeouts, win probability, AFC/NFC standings | [ESPN](https://www.espn.com/) |
 | MLB | Live diamond bases, B-S-O count, linescores, win probability, AL/NL standings | [ESPN](https://www.espn.com/) |
 | NHL | Live games, period linescores, Eastern/Western Conference standings | [ESPN](https://www.espn.com/) |
+| College | Football, men's and women's basketball, baseball, softball, men's hockey: games, conferences, news | [ESPN](https://www.espn.com/) |
 
 Provider data is public and may change, be rate-limited, or be temporarily unavailable. OmaSports requires no credentials and runs with **0 marketplace capabilities**.
 
 ## Install
 
-### From GitHub
-
-```bash
-omarchy plugin add https://github.com/27mfp/miguel.omasports.git --enable
-```
-
-The plugin appears in the `centerEnd` section of the Omarchy bar. Open it from the bar icon (or your Omarchy summon binding) and follow your teams or drivers.
-
-### From a local checkout
-
-Follow [Running OmaSports from source](RUNNING.md#install-the-working-tree-into-the-live-bar) for copied or linked development installs and validation.
+Run `node install-local.mjs` from this folder. See [LOCAL-FORK.md](LOCAL-FORK.md).
 
 To remove it:
 
 ```bash
-omarchy plugin remove miguel.omasports
+omarchy plugin remove calavan.omasports
 ```
 
 ## Configuration
@@ -95,10 +90,10 @@ Manifest settings exposed in Omarchy bar configuration:
 Local user files (created atomically with descriptor-relative `openat` + `O_NOFOLLOW`):
 
 ```text
-~/.config/omarchy/sports-favorites.json     # user preferences & followed teams
-~/.cache/omarchy-omasports/cache.sqlite     # SQLite WAL snapshot & crest index
-~/.cache/omarchy-omasports/logos/           # validated PNG team crests
-~/.cache/omarchy-omasports/exports/         # exported RFC 5545 .ics calendar files
+~/.config/omarchy/calavan.omasports.json     # user preferences & followed teams
+~/.cache/omarchy-calavan-omasports/cache.sqlite     # SQLite WAL snapshot & crest index
+~/.cache/omarchy-calavan-omasports/logos/           # validated PNG team crests
+~/.cache/omarchy-calavan-omasports/exports/         # exported RFC 5545 .ics calendar files
 ```
 
 ## Keyboard and IPC
@@ -108,12 +103,12 @@ Inside the panel:
 | Key | Action |
 | --- | --- |
 | `0` | Jump to `★ Matchday` unified feed |
-| `1`–`6` | Jump directly to Football, F1, NBA, NFL, MLB, or NHL |
-| `[` / `]` | Cycle across Matchday and all 6 sports |
+| `1`–`9` | Jump to that sport in the bar, counting from the left |
+| `[` / `]` | Cycle across Matchday and the sports you switched on |
 | `j` / `k` or `↑` / `↓` | Move cursor through matches |
 | `←` / `→` | Switch between Schedule, Live, Standings, and News |
 | `Enter` | Expand/collapse focused match details |
-| `/` | Open fuzzy Command Palette across all 6 sports |
+| `/` | Open fuzzy Command Palette across your sports |
 | `s` | Toggle Anti-Spoiler Shield |
 | `h` | Toggle floating Matchday HUD |
 | `r` | Refresh scores |
@@ -122,15 +117,15 @@ Inside the panel:
 Common `omarchy-shell` IPC commands:
 
 ```bash
-omarchy-shell miguel.omasports toggle
-omarchy-shell miguel.omasports matchday
-omarchy-shell miguel.omasports palette
-omarchy-shell miguel.omasports hud
-omarchy-shell miguel.omasports sport f1
-omarchy-shell miguel.omasports route standings
-omarchy-shell miguel.omasports toggleSpoiler
-omarchy-shell miguel.omasports exportIcs
-omarchy-shell miguel.omasports refresh
+omarchy-shell calavan.omasports toggle
+omarchy-shell calavan.omasports matchday
+omarchy-shell calavan.omasports palette
+omarchy-shell calavan.omasports hud
+omarchy-shell calavan.omasports sport f1
+omarchy-shell calavan.omasports route standings
+omarchy-shell calavan.omasports toggleSpoiler
+omarchy-shell calavan.omasports exportIcs
+omarchy-shell calavan.omasports refresh
 ```
 
 ## Requirements

@@ -200,14 +200,14 @@ def state_dir() -> int:
 
 
 def cache_dir() -> int:
-    return open_dir_chain((".cache", "omarchy-omasports", "logos"), create=True)
+    return open_dir_chain((".cache", "omarchy-calavan-omasports", "logos"), create=True)
 
 
 def state_read() -> int:
     fd = state_dir()
     try:
         try:
-            raw = read_file_at(fd, "sports-favorites.json", STATE_MAX_BYTES)
+            raw = read_file_at(fd, "calavan.omasports.json", STATE_MAX_BYTES)
         except FileNotFoundError:
             raw = b""
 
@@ -219,7 +219,7 @@ def state_read() -> int:
                 if not isinstance(parsed, dict):
                     raise ValueError("state root must be an object")
             except (ValueError, json.JSONDecodeError):
-                atomic_write_at(fd, "sports-favorites.json.corrupt", raw)
+                atomic_write_at(fd, "calavan.omasports.json.corrupt", raw)
                 backed_up = True
 
         envelope = {"data": decoded, "backedUp": backed_up, "home": canonical_home()}
@@ -238,7 +238,7 @@ def state_write(payload: str) -> int:
         raise SecurityError("state root must be a JSON object")
     fd = state_dir()
     try:
-        atomic_write_at(fd, "sports-favorites.json", raw)
+        atomic_write_at(fd, "calavan.omasports.json", raw)
         return 0
     finally:
         os.close(fd)

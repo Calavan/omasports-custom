@@ -16,7 +16,7 @@ mkdirSync(OUT_DIR, { recursive: true })
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const sh = (cmd) => execSync(cmd, { stdio: "pipe", encoding: "utf8" }).trim()
-const ipc = (method, ...args) => execFileSync("omarchy-shell", ["miguel.omasports", method, ...args], { stdio: "pipe", encoding: "utf8" }).trim()
+const ipc = (method, ...args) => execFileSync("omarchy-shell", ["calavan.omasports", method, ...args], { stdio: "pipe", encoding: "utf8" }).trim()
 
 function headlessMonitors() {
   return [...sh("hyprctl monitors").matchAll(/Monitor (HEADLESS-\d+)/g)].map((m) => m[1])

@@ -20,96 +20,42 @@ Flickable {
 
   clip: true
   contentWidth: width
-  contentHeight: settingsCol.implicitHeight + Style.space(16)
+  contentHeight: settingsCol.implicitHeight + Style.space(24)
   boundsBehavior: Flickable.StopAtBounds
 
   readonly property string activeSport: root.service ? root.service.activeSport : "football"
-  readonly property var teamOptions: Model.teamOptionsForSport(activeSport)
+  property var focusedSearch: null
+  readonly property bool editing: !!(focusedSearch && focusedSearch.activeFocus)
 
   ColumnLayout {
     id: settingsCol
+    y: Style.space(8)
     width: root.width
     spacing: Style.space(12)
 
-    // Header strip
-    RowLayout {
-      Layout.fillWidth: true; Layout.topMargin: Style.space(8)
-      PlainText {
-        text: "SETTINGS · " + Fmt.sportLabel(root.activeSport).toUpperCase()
-        color: Commons.Color.accent
-        font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true
-        Layout.fillWidth: true
-      }
-      Rectangle {
-        implicitHeight: Style.space(22); implicitWidth: doneLbl.implicitWidth + Style.space(14)
-        radius: 4; color: theme.elevatedColor
-        PlainText { id: doneLbl; anchors.centerIn: parent; text: "Done"; color: Commons.Color.foreground; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true }
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (root.service) root.service.showingSettings = false }
-      }
-    }
-
-    // ---- 1. FOLLOWED TEAMS / DRIVERS --------------------------------------
-    ColumnLayout {
-      Layout.fillWidth: true; spacing: Style.space(6)
-      PlainText {
-        text: root.activeSport === "f1" ? "FOLLOWED DRIVERS" : "FOLLOWED TEAMS (" + Fmt.sportLabel(root.activeSport) + ")"
-        color: theme.mutedText
-        font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true
-      }
-
-      Flow {
-        Layout.fillWidth: true
-        spacing: Style.space(5)
-        Repeater {
-          model: root.teamOptions.slice(0, 14)
-          delegate: Rectangle {
-            required property var modelData
-            readonly property bool followed: !!(root.service && root.service.selectedTeamIds && root.service.selectedTeamIds.indexOf(String(modelData.id)) !== -1)
-            implicitHeight: Style.space(24)
-            implicitWidth: chipRow.implicitWidth + Style.space(12)
-            radius: theme.subtleRadius(5)
-            color: followed ? Util.alpha(Commons.Color.accent, 0.20) : theme.surfaceColor
-            border.width: 1
-            border.color: followed ? Commons.Color.accent : theme.hairlineColor
-
-            Row {
-              id: chipRow; anchors.centerIn: parent; spacing: Style.space(4)
-              VectorIcon { name: followed ? "starFilled" : "star"; iconSize: Style.space(10); color: followed ? Commons.Color.accent : theme.subtleText; anchors.verticalCenter: parent.verticalCenter }
-              PlainText {
-                text: modelData.name || modelData.shortName || modelData.id
-                color: followed ? Commons.Color.accent : Commons.Color.foreground
-                font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: followed
-                anchors.verticalCenter: parent.verticalCenter
-              }
-            }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (root.service) root.service.toggleFollowTeam(root.activeSport, modelData.id) }
-          }
+    // ---- 1. SPORTS IN THE TOP BAR -----------------------------------------
+    Repeater {
+      model: [{ title: "PRO SPORTS", sports: Fmt.PRO_SPORTS }, { title: "COLLEGE SPORTS", sports: Fmt.COLLEGE_SPORTS }]
+      delegate: ColumnLayout {
+        id: sportGroup
+        required property var modelData
+        Layout.fillWidth: true; spacing: Style.space(6)
+        PlainText {
+          text: sportGroup.modelData.title
+          color: theme.mutedText
+          font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true
         }
-      }
-    }
-
-    // ---- 2. FOOTBALL LEAGUES (only when Football active) ------------------
-    ColumnLayout {
-      visible: root.activeSport === "football"
-      Layout.fillWidth: true; spacing: Style.space(6)
-      PlainText {
-        text: "FOOTBALL LEAGUES"
-        color: theme.mutedText
-        font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true
-      }
-      Flow {
-        Layout.fillWidth: true; spacing: Style.space(5)
-        Repeater {
-          model: Model.supportedLeagues
-          delegate: Rectangle {
-            required property var modelData
-            readonly property bool sel: !!(root.service && root.service.selectedLeagueIds && root.service.selectedLeagueIds.indexOf(String(modelData.id)) !== -1)
-            implicitHeight: Style.space(24); implicitWidth: lgLbl.implicitWidth + Style.space(14)
-            radius: theme.subtleRadius(5)
-            color: sel ? Util.alpha(Commons.Color.accent, 0.18) : theme.surfaceColor
-            border.width: 1; border.color: sel ? Commons.Color.accent : theme.hairlineColor
-            PlainText { id: lgLbl; anchors.centerIn: parent; text: modelData.name; color: sel ? Commons.Color.accent : Commons.Color.foreground; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: sel }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (root.service) root.service.toggleFollowLeague(modelData.id) }
+        Flow {
+          Layout.fillWidth: true; spacing: Style.space(5)
+          Repeater {
+            model: sportGroup.modelData.sports
+            delegate: Chip {
+              required property string modelData
+              text: Fmt.sportShortLabel(modelData)
+              icon: modelData
+              on: !!(root.service && root.service.enabledSports.indexOf(modelData) !== -1)
+              onClicked: if (root.service) root.service.setSportEnabled(modelData, !on)
+            }
           }
         }
       }
@@ -117,7 +63,28 @@ Flickable {
 
     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.hairlineColor }
 
-    // ---- 3. SMART TIME-WINDOW SPOILER SHIELD ------------------------------
+    // ---- 2. FOLLOWED TEAMS / DRIVERS --------------------------------------
+    Picker {
+      title: root.activeSport === "f1" ? "FOLLOWED DRIVERS" : "FOLLOWED TEAMS (" + Fmt.sportLabel(root.activeSport) + ")"
+      hint: root.activeSport === "f1" ? "Search drivers" : (Fmt.isCollegeSport(root.activeSport) ? "Search schools" : "Search teams")
+      options: Model.teamOptionsForSport(root.activeSport, root.activeSport === "football" && root.service ? root.service.allMatches : [])
+      selectedIds: root.service ? root.service.selectedTeamIds : []
+      onPicked: function(id) { if (root.service) root.service.toggleFollowTeam(root.activeSport, id) }
+    }
+
+    // ---- 3. SOCCER LEAGUES (only when Soccer active) ----------------------
+    Picker {
+      visible: root.activeSport === "football"
+      title: "SOCCER LEAGUES"
+      hint: "Search leagues or countries"
+      options: Model.supportedLeagues
+      selectedIds: root.service ? root.service.selectedLeagueIds : []
+      onPicked: function(id) { if (root.service) root.service.toggleFollowLeague(id) }
+    }
+
+    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.hairlineColor }
+
+    // ---- 4. SMART TIME-WINDOW SPOILER SHIELD ------------------------------
     ColumnLayout {
       Layout.fillWidth: true; spacing: Style.space(6)
       RowLayout {
@@ -155,7 +122,7 @@ Flickable {
 
     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.hairlineColor }
 
-    // ---- 4. BROADCAST & MOTION PREFERENCES --------------------------------
+    // ---- 5. BROADCAST & MOTION PREFERENCES --------------------------------
     ColumnLayout {
       Layout.fillWidth: true; spacing: Style.space(4)
       Repeater {
@@ -209,7 +176,7 @@ Flickable {
 
     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.hairlineColor }
 
-    // ---- 5. DIAGNOSTICS & VERSION -----------------------------------------
+    // ---- 6. DIAGNOSTICS & VERSION -----------------------------------------
     RowLayout {
       Layout.fillWidth: true; spacing: Style.space(8)
       PlainText {
@@ -223,6 +190,121 @@ Flickable {
         PlainText { id: diagLbl; anchors.centerIn: parent; text: "Copy diagnostic info"; color: Commons.Color.foreground; font.family: Style.font.family; font.pixelSize: Style.font.caption }
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (root.service) root.service.copyDiagnosticInfo() }
       }
+    }
+  }
+
+  component Chip: Rectangle {
+    id: chip
+    property string text: ""
+    property string icon: ""
+    property bool on: false
+    signal clicked()
+
+    implicitHeight: Style.space(24)
+    implicitWidth: chipRow.implicitWidth + Style.space(12)
+    radius: theme.subtleRadius(5)
+    color: chip.on ? Util.alpha(Commons.Color.accent, 0.20) : theme.surfaceColor
+    border.width: 1
+    border.color: chip.on ? Commons.Color.accent : theme.hairlineColor
+
+    Row {
+      id: chipRow; anchors.centerIn: parent; spacing: Style.space(4)
+      VectorIcon {
+        name: chip.icon !== "" ? chip.icon : (chip.on ? "starFilled" : "star")
+        iconSize: Style.space(10); color: chip.on ? Commons.Color.accent : theme.subtleText
+        anchors.verticalCenter: parent.verticalCenter
+      }
+      PlainText {
+        text: chip.text
+        color: chip.on ? Commons.Color.accent : Commons.Color.foreground
+        font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: chip.on
+        anchors.verticalCenter: parent.verticalCenter
+      }
+    }
+    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: chip.clicked() }
+  }
+
+  // Title, search box, and one chip per choice with the followed ones first.
+  component Picker: ColumnLayout {
+    id: picker
+    property string title: ""
+    property string hint: ""
+    property var options: []
+    property var selectedIds: []
+    signal picked(string id)
+
+    readonly property var result: Fmt.pickerOptions(options, selectedIds, search.text, 40)
+    onTitleChanged: search.text = ""
+
+    Layout.fillWidth: true
+    spacing: Style.space(6)
+
+    PlainText {
+      text: picker.title
+      color: theme.mutedText
+      font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true
+    }
+
+    Rectangle {
+      Layout.fillWidth: true
+      implicitHeight: Style.space(28)
+      radius: theme.subtleRadius(5)
+      color: theme.surfaceColor
+      border.width: 1
+      border.color: search.activeFocus ? Commons.Color.accent : theme.hairlineColor
+
+      MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onClicked: search.forceActiveFocus() }
+      VectorIcon {
+        id: searchIcon
+        name: "search"; iconSize: Style.space(11); color: theme.mutedText
+        anchors.left: parent.left; anchors.leftMargin: Style.space(8); anchors.verticalCenter: parent.verticalCenter
+      }
+      TextInput {
+        id: search
+        anchors.left: searchIcon.right; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+        anchors.leftMargin: Style.space(6); anchors.rightMargin: Style.space(8)
+        color: Commons.Color.foreground
+        selectionColor: Util.alpha(Commons.Color.accent, 0.4)
+        font.family: Style.font.family; font.pixelSize: Style.font.bodySmall
+        clip: true
+        maximumLength: 60
+        onActiveFocusChanged: if (activeFocus) root.focusedSearch = search
+        // Escape clears the box, then hands the keyboard back to the panel
+        Keys.onEscapePressed: {
+          if (text !== "") text = ""
+          else focus = false
+        }
+        Keys.onReturnPressed: if (text !== "" && picker.result.items.length > 0) picker.picked(String(picker.result.items[0].value))
+
+        PlainText {
+          visible: search.text === ""
+          anchors.verticalCenter: parent.verticalCenter
+          text: picker.hint
+          color: theme.subtleText
+          font.family: Style.font.family; font.pixelSize: Style.font.bodySmall
+        }
+      }
+    }
+
+    Flow {
+      Layout.fillWidth: true
+      spacing: Style.space(5)
+      Repeater {
+        model: picker.result.items
+        delegate: Chip {
+          required property var modelData
+          text: String(modelData.label)
+          on: picker.selectedIds.indexOf(String(modelData.value)) !== -1
+          onClicked: picker.picked(String(modelData.value))
+        }
+      }
+    }
+
+    PlainText {
+      visible: picker.result.hidden > 0 || picker.result.items.length === 0
+      text: picker.result.items.length === 0 ? "No match" : (picker.result.hidden + " more. Type to find one.")
+      color: theme.subtleText
+      font.family: Style.font.family; font.pixelSize: Style.font.caption
     }
   }
 }

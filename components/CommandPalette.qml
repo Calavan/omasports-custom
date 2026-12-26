@@ -7,8 +7,8 @@ import qs.Commons as Commons
 import "../stores/Formatters.js" as Fmt
 import ".."
 
-// Fuzzy Command Palette across all 6 sports, teams, and live matches.
-// Triggered via `/` in Panel or `omarchy-shell miguel.omasports palette`.
+// Fuzzy Command Palette across every enabled sport, teams, and live matches.
+// Triggered via `/` in Panel or `omarchy-shell calavan.omasports palette`.
 PanelWindow {
   id: root
 
@@ -32,7 +32,7 @@ PanelWindow {
     var q = root.query
     var out = []
     // Sport jump commands
-    var sports = ["matchday"].concat(Fmt.SPORT_ORDER)
+    var sports = ["matchday"].concat(root.service.enabledSports)
     for (var si = 0; si < sports.length; si++) {
       var sid = sports[si]
       var lbl = "Switch to " + Fmt.sportLabel(sid)
@@ -40,10 +40,10 @@ PanelWindow {
         out.push({ kind: "sport", id: sid, title: lbl, subtitle: sid === "matchday" ? "Unified followed feed" : "League schedule & standings", sport: sid })
       }
     }
-    // Live & scheduled matches across all 6 sports
+    // Live & scheduled matches across every enabled sport
     var snaps = root.service.sportSnapshots || {}
-    for (var i = 0; i < Fmt.SPORT_ORDER.length; i++) {
-      var sp = Fmt.SPORT_ORDER[i]
+    for (var i = 0; i < root.service.enabledSports.length; i++) {
+      var sp = root.service.enabledSports[i]
       var ms = (snaps[sp] && snaps[sp].matches) ? snaps[sp].matches : []
       for (var j = 0; j < ms.length; j++) {
         var m = ms[j]

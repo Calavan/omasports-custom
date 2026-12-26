@@ -98,6 +98,11 @@ Item {
   property date lastUpdated: new Date(0)
   property bool loadedFromCache: false
   property int requestSerial: 0
+  property int monitoringEpoch: 0             // bumped on pause; older replies are dropped
+  property var inflightSports: ({})
+  property var sportFetchedAt: ({})           // sport -> ms of its last attempt
+  property var sportFailed: ({})
+  property var failedLogoKeys: ({})
   property bool notificationBaselinePending: true
   property var lastSeenMatches: ({})
   property double lastIpcMutationMs: 0
@@ -116,16 +121,20 @@ Item {
   // ---- Computed Projections -----------------------------------------------
   property var activePanel: null
   readonly property bool panelOpened: !!(activePanel && activePanel.opened === true)
+  // Not from the panel's own handler: this binding updates after it, so closing
+  // the panel would still look open and polling would carry on.
+  onPanelOpenedChanged: reconcileMonitoring()
   readonly property var followedSports: Fmt.followedSportsList(savedState)
   readonly property bool hasFollowedTeams: followedSports.length > 0
+  readonly property var enabledSports: Fmt.enabledSports(savedState)
 
   readonly property var matchdayMatches: Fmt.buildMatchdayFeed(sportSnapshots, savedState, matchdayFilter, Date.now())
 
   readonly property var liveMatchesAllSports: {
     var out = []
     var seen = {}
-    for (var i = 0; i < Fmt.SPORT_ORDER.length; i++) {
-      var s = Fmt.SPORT_ORDER[i]
+    for (var i = 0; i < enabledSports.length; i++) {
+      var s = enabledSports[i]
       var snap = sportSnapshots[s]
       var list = (snap && Array.isArray(snap.matches)) ? snap.matches : []
       for (var j = 0; j < list.length; j++) {
@@ -148,7 +157,10 @@ Item {
     return out
   }
 
-  readonly property var activeSportLiveMatches: Model.liveMatches(allMatches)
+  readonly property var activeSportLiveMatches: {
+    var live = Model.liveMatches(allMatches)
+    return activeSport === "f1" ? live : Fmt.orderSchedule(live, savedState)
+  }
   readonly property int liveCount: matchdayMode ? followedLiveMatches.length : activeSportLiveMatches.length
 
   readonly property var featuredMatch: {
@@ -156,10 +168,8 @@ Item {
       if (followedLiveMatches.length > 0) return followedLiveMatches[0]
       return matchdayMatches.length > 0 ? matchdayMatches[0] : null
     }
-    var fm = Model.featuredMatchForTeam(allMatches, selectedTeamIds, activeSport)
-    if (fm) return fm
-    if (activeSportLiveMatches.length > 0) return activeSportLiveMatches[0]
-    return allMatches.length > 0 ? allMatches[0] : null
+    var followed = Model.matchesForTeam(allMatches, selectedTeamIds, activeSport)
+    return Model.featuredMatchForTeam(followed) || Model.featuredMatchForTeam(allMatches)
   }
 
   readonly property var barTickerMatch: {
@@ -264,6 +274,7 @@ Item {
 
     onExited: function() {
       root.workerReady = false
+      root.failLostRequests()
       if (!root.shuttingDown) {
         workerRestartTimer.restart()
       }
@@ -293,7 +304,7 @@ Item {
     if (workerProc.running && workerReady) {
       workerProc.write(line)
     } else {
-      queuedRequests.push(line)
+      queuedRequests.push({ id: id, line: line })
       if (!workerProc.running && !shuttingDown) workerProc.running = true
     }
     return id
@@ -306,7 +317,7 @@ Item {
       var q = queuedRequests.slice()
       queuedRequests = []
       for (var i = 0; i < q.length; i++) {
-        if (workerProc.running) workerProc.write(q[i])
+        if (workerProc.running) workerProc.write(q[i].line)
       }
       return
     }
@@ -314,19 +325,30 @@ Item {
     if (id !== undefined && id !== null && pendingCallbacks[id]) {
       var cb = pendingCallbacks[id]
       delete pendingCallbacks[id]
-      try { cb(msg) } catch (e) {}
+      try { cb(msg) } catch (e) { console.warn("OmaSports: reply handling failed: " + e) }
+    }
+  }
+
+  // Requests sent to a worker that then died never get a reply. Answer them
+  // here, or their sports would stay "loading" and never be polled again.
+  function failLostRequests() {
+    var waiting = {}
+    for (var i = 0; i < queuedRequests.length; i++) waiting[queuedRequests[i].id] = true
+    for (var id in pendingCallbacks) {
+      if (!waiting[id]) handleWorkerMessage({ id: id, ok: false, error: "WorkerExited" })
     }
   }
 
   // ---- State Persistence & Crest Cache ------------------------------------
   function loadState() {
     sendWorkerRequest("state-read", {}, function(resp) {
-      if (resp && resp.ok && resp.data && resp.data.data) {
-        var parsed = Model.parseState(resp.data.data)
-        applySavedState(parsed)
-      } else {
-        applySavedState(Model.defaultState())
+      if (!resp || !resp.ok || !resp.data) {
+        // Never fall back to defaults here: the next save would replace the
+        // user's favorites with them.
+        if (!shuttingDown) stateRetryTimer.restart()
+        return
       }
+      applySavedState(resp.data.data ? Model.parseState(resp.data.data) : Model.defaultState())
       stateLoaded = true
       scanLogoCache()
       if (mockMode) {
@@ -335,6 +357,13 @@ Item {
         hydrateActiveSnapshotThenRefresh()
       }
     })
+  }
+
+  Timer {
+    id: stateRetryTimer
+    interval: 3000
+    repeat: false
+    onTriggered: root.loadState()
   }
 
   function applySavedState(st) {
@@ -360,12 +389,15 @@ Item {
     if (sport === "football") {
       selectedLeagueIds = Model.normalizeLeagueIds(cfg.leagueIds || ["47"])
       standingsLeagueId = String(cfg.standingsLeagueId || selectedLeagueIds[0] || "47")
-    } else {
-      standingsGroup = String(cfg.standingsGroup || "")
     }
+    standingsGroup = String(cfg.standingsGroup || "")
+    standingsGroupChosen = false
   }
+  // Only a table the user clicked is saved, never one picked for them.
+  property bool standingsGroupChosen: false
 
   function persistState() {
+    if (!stateLoaded) return
     var next = Object.assign({}, savedState)
     next.sport = activeSport
     next.antiSpoiler = antiSpoiler
@@ -384,9 +416,8 @@ Item {
     if (activeSport === "football") {
       sCfg.leagueIds = selectedLeagueIds
       sCfg.standingsLeagueId = standingsLeagueId
-    } else {
-      sCfg.standingsGroup = standingsGroup
     }
+    if (standingsGroupChosen) sCfg.standingsGroup = standingsGroup
     next[activeSport] = sCfg
     savedState = next
     sendWorkerRequest("state-write", { payload: JSON.stringify(next) })
@@ -401,52 +432,86 @@ Item {
     })
   }
 
-  function downloadMissingLogos(matches, standings) {
+  function downloadMissingLogos() {
     if (mockMode) return
     var items = []
     var seen = {}
     function queueTeam(sport, team) {
       if (!team || !team.logo) return
       var key = Model.crestCacheKey(sport, team.id, team.abbr)
-      if (!key || knownLogoKeys[key] || seen[key]) return
-      if (!Model.isTrustedCrestUrl(team.logo)) return
+      if (!key || seen[key] || !Model.isTrustedCrestUrl(team.logo, sport)) return
       seen[key] = true
-      items.push({ key: key, url: String(team.logo) })
+      var url = String(team.logo)
+      // Navy or black college logos vanish on a dark theme; ESPN has a second set.
+      var darkUrl = darkTheme ? Model.darkCrestUrl(url) : ""
+      if (darkUrl && !failedLogoKeys[key + "-dark"]) { key += "-dark"; url = darkUrl }
+      if (!knownLogoKeys[key] && !failedLogoKeys[key]) items.push({ key: key, url: url })
     }
-    var mList = Array.isArray(matches) ? matches : []
+    var mList = followedMatchesOf(followedSports).concat(matchdayMode ? [] : allMatches)
     for (var i = 0; i < mList.length; i++) {
       var m = mList[i]
-      if (!m) continue
+      if (!m || m.sport === "f1") continue
       queueTeam(m.sport || activeSport, m.home)
       queueTeam(m.sport || activeSport, m.away)
     }
-    if (standings && typeof standings === "object") {
-      for (var grp in standings) {
-        var rows = standings[grp] || []
-        for (var r = 0; r < rows.length; r++) queueTeam(activeSport, rows[r])
+    // Only the table on screen: college basketball has over 360 teams.
+    var rows = (!matchdayMode && activeSport !== "f1" && standingsMap[standingsGroup]) || []
+    for (var r = 0; r < rows.length; r++) queueTeam(activeSport, rows[r])
+    if (items.length === 0 || logoBatchRunning) return
+    logoBatchRunning = true
+    sendWorkerRequest("crest-batch", { items: items.slice(0, 48) }, function(resp) {
+      logoBatchRunning = false
+      if (!resp || !resp.ok || !resp.data) return
+      var known = Object.assign({}, knownLogoKeys)
+      var failed = Object.assign({}, failedLogoKeys)
+      var ok = resp.data.ok || []
+      var bad = resp.data.failed || []
+      for (var k = 0; k < ok.length; k++) known[ok[k]] = true
+      for (var b = 0; b < bad.length; b++) failed[bad[b]] = true
+      knownLogoKeys = known
+      failedLogoKeys = failed
+      // More to fetch, or a dark logo is missing and the normal one is next.
+      var missingDark = bad.some(function(key) { return /-dark$/.test(key) })
+      if (missingDark || (ok.length > 0 && items.length > 48)) downloadMissingLogos()
+    })
+  }
+  property bool logoBatchRunning: false
+  readonly property bool darkTheme: Commons.Color.background.hslLightness < 0.5
+  onDarkThemeChanged: downloadMissingLogos()
+
+  function followedMatchesOf(sports) {
+    var out = []
+    for (var i = 0; i < sports.length; i++) {
+      var snap = sportSnapshots[sports[i]]
+      var list = snap && Array.isArray(snap.matches) ? snap.matches : []
+      for (var j = 0; j < list.length; j++) {
+        if (Fmt.isFollowedInState(list[j], savedState)) out.push(list[j])
       }
     }
-    if (items.length === 0) return
-    sendWorkerRequest("crest-batch", { items: items.slice(0, 48) }, function(resp) {
-      if (!resp || !resp.ok || !resp.data || !Array.isArray(resp.data.ok)) return
-      var next = Object.assign({}, knownLogoKeys)
-      for (var k = 0; k < resp.data.ok.length; k++) next[resp.data.ok[k]] = true
-      knownLogoKeys = next
-    })
+    return out
   }
 
   // ---- Instant SWR Snapshot Hydration & Live Data Fetching ----------------
+  // Show the last saved scores at once, then fetch whatever is due. A followed
+  // sport is fetched even if its own saved scores are missing.
   function hydrateActiveSnapshotThenRefresh() {
     if (mockMode) {
       finishMockRound()
       return
     }
-    var sport = activeSport
+    var wanted = [activeSport].concat(followedSports)
+    for (var i = 0; i < wanted.length; i++) {
+      if (wanted.indexOf(wanted[i]) === i && !sportSnapshots[wanted[i]]) hydrateSport(wanted[i])
+    }
+    if (monitoringAllowed()) startRound()
+  }
+
+  function hydrateSport(sport) {
     sendWorkerRequest("snapshot-get", { sport: sport }, function(resp) {
-      if (resp && resp.ok && resp.data && resp.data.snapshot && root.activeSport === sport) {
+      // A quick download can land first; never replace it with older scores.
+      if (resp && resp.ok && resp.data && resp.data.snapshot && !sportSnapshots[sport]) {
         applySportSnapshot(sport, resp.data.snapshot, true)
       }
-      if (monitoringAllowed()) startRound()
     })
   }
 
@@ -456,40 +521,53 @@ Item {
     nextSnaps[sport] = snap
     sportSnapshots = nextSnaps
 
+    if (!fromCache && isVisibleSport(sport)) lastUpdated = new Date()
+
     if (sport === activeSport) {
       allMatches = Array.isArray(snap.matches) ? snap.matches : []
       if (snap.standings && typeof snap.standings === "object") standingsMap = snap.standings
       if (snap.broadcasts && typeof snap.broadcasts === "object") matchBroadcasts = Object.assign({}, matchBroadcasts, snap.broadcasts)
       if (snap.leaders && typeof snap.leaders === "object") matchLeaders = Object.assign({}, matchLeaders, snap.leaders)
-      if (Array.isArray(snap.news)) leagueNews = snap.news
+      leagueNews = Array.isArray(snap.news) ? snap.news : []
       if (sport === "f1") {
         if (snap.f1Live && typeof snap.f1Live === "object") f1Live = snap.f1Live
         if (Array.isArray(snap.f1Stints)) f1Stints = snap.f1Stints
       }
       failedLeagues = Array.isArray(snap.failedLeagues) ? snap.failedLeagues : []
       loadedFromCache = Boolean(fromCache)
-      if (!fromCache) {
-        lastUpdated = new Date()
-        errorMessage = ""
-      }
+      if (!fromCache) errorMessage = ""
       ensureStandingsSelection()
       if (!fromCache) {
-        downloadMissingLogos(allMatches, standingsMap)
         if (sport === "football" && featuredMatch && featuredMatch.pageUrl) {
           fetchMatchDetail(featuredMatch.id, featuredMatch.pageUrl, false)
         }
       }
     }
+    if (!fromCache) downloadMissingLogos()
   }
 
   function ensureStandingsSelection() {
     var keys = Object.keys(standingsMap || {})
-    if (keys.length === 0) return
-    if (activeSport === "football") {
-      if (!standingsGroup || !standingsMap[standingsGroup]) standingsGroup = keys[0]
-    } else {
-      if (!standingsGroup || !standingsMap[standingsGroup]) standingsGroup = keys[0]
+    if (keys.length === 0 || standingsMap[standingsGroup]) return
+    // Start on a followed team's conference.
+    for (var i = 0; i < keys.length; i++) {
+      var rows = standingsMap[keys[i]] || []
+      for (var j = 0; j < rows.length; j++) {
+        if (selectedTeamIds.indexOf(String(rows[j].id)) !== -1) {
+          standingsGroup = keys[i]
+          return
+        }
+      }
     }
+    standingsGroup = keys[0]
+  }
+
+  function selectStandingsGroup(name) {
+    if (!standingsMap[name] || standingsGroup === name) return
+    standingsGroup = name
+    standingsGroupChosen = true
+    persistState()
+    downloadMissingLogos()
   }
 
   function monitoringAllowed() {
@@ -499,75 +577,97 @@ Item {
   function reconcileMonitoring() {
     if (!monitoringAllowed()) {
       requestSerial++
+      monitoringEpoch++
       refreshTimer.stop()
+      inflightSports = ({})
+      sportFetchedAt = ({})
       loading = false
+      // Scores missed while paused are old news, not alerts.
+      lastSeenMatches = ({})
       notificationBaselinePending = true
       return
     }
-    scheduleNextPoll()
-    if (stateLoaded && !loading && (notificationBaselinePending || allMatches.length === 0)) {
-      startRound()
-    }
+    if (stateLoaded) startRound()
   }
 
-  function startRound() {
-    if (!monitoringAllowed() && !mockMode) return
-    requestSerial++
-    var serial = requestSerial
-    loading = true
+  function isVisibleSport(sport) {
+    return matchdayMode ? followedSports.indexOf(sport) !== -1 || followedSports.length === 0 && sport === activeSport : sport === activeSport
+  }
 
+  // Everything worth fetching: the sport on screen plus every followed sport,
+  // so alerts and the bar ticker cover all of them.
+  function trackedSports() {
+    var list = followedSports.slice()
+    if (list.indexOf(activeSport) === -1 && (list.length === 0 || (panelOpened && !matchdayMode))) list.push(activeSport)
+    return list
+  }
+
+  function sportDueAt(sport, nowMs) {
+    var last = Number(sportFetchedAt[sport] || 0)
+    if (!last) return 0
+    var followed = followedMatchesOf([sport])
+    return last + Policy.sportPollDelay({
+      sport: sport,
+      failed: sportFailed[sport] === true,
+      viewing: (panelOpened || hudVisible) && isVisibleSport(sport),
+      followedLive: Policy.hasLiveFollowedMatch(followed),
+      anyLive: liveCountForSport(sport) > 0,
+      nextStartMs: Policy.nextFollowedStart(followed, nowMs),
+      slowRefreshMs: Model.clampRefreshMinutes(savedState.refreshMinutes) * 60000,
+      nowMs: nowMs
+    })
+  }
+
+  function startRound(force) {
+    if (!stateLoaded || (!monitoringAllowed() && !mockMode)) return
+    requestSerial++
     if (mockMode) {
       finishMockRound()
       return
     }
-
-    if (matchdayMode) {
-      var followed = Fmt.followedSportsList(savedState)
-      if (followed.length === 0) followed = [activeSport]
-      var cfgMap = {}
-      for (var i = 0; i < followed.length; i++) {
-        var sp = followed[i]
-        var sc = savedState[sp] || {}
-        cfgMap[sp] = {
-          leagueIds: sc.leagueIds || ["47"],
-          teamIds: sc.teamIds || [],
-          openf1TokenEnabled: openf1TokenEnabled,
-          openf1Token: openf1Token
-        }
-      }
-      sendWorkerRequest("fetch-matchday", { sports: cfgMap }, function(resp) {
-        if (serial !== root.requestSerial) return
-        loading = false
-        if (resp && resp.ok && resp.data && resp.data.sports) {
-          var sMap = resp.data.sports
-          for (var k in sMap) applySportSnapshot(k, sMap[k], false)
-          checkNotifications()
-        } else {
-          errorMessage = (resp && resp.error) ? Diagnostics.errorCode(resp.error) : "Network error"
-        }
-        scheduleNextPoll()
-      })
-      return
+    var now = Date.now()
+    var list = trackedSports()
+    if (force && list.indexOf(activeSport) === -1) list.push(activeSport)
+    for (var i = 0; i < list.length; i++) {
+      var sport = list[i]
+      if ((force === true && isVisibleSport(sport)) || sportDueAt(sport, now) <= now + 500) fetchSport(sport, force === true)
     }
+    scheduleNextPoll()
+  }
 
-    var sport = activeSport
-    var params = {
+  function updateLoading() {
+    var busy = false
+    for (var s in inflightSports) if (isVisibleSport(s)) busy = true
+    loading = busy
+  }
+
+  function fetchSport(sport, force) {
+    if (inflightSports[sport]) return
+    var epoch = monitoringEpoch
+    var cfg = savedState[sport] || {}
+    inflightSports[sport] = true
+    updateLoading()
+    sendWorkerRequest("fetch-sport", {
       sport: sport,
-      leagueIds: selectedLeagueIds,
-      teamIds: selectedTeamIds,
-      includeNews: showNewsWire,
+      leagueIds: cfg.leagueIds || ["47"],
+      teamIds: cfg.teamIds || [],
+      includeNews: showNewsWire && sport === activeSport,
+      force: force === true,
       openf1TokenEnabled: openf1TokenEnabled,
       openf1Token: openf1Token
-    }
-    sendWorkerRequest("fetch-sport", params, function(resp) {
-      if (serial !== root.requestSerial) return
-      loading = false
-      if (resp && resp.ok && resp.data) {
+    }, function(resp) {
+      if (epoch !== root.monitoringEpoch) return
+      delete inflightSports[sport]
+      var ok = !!(resp && resp.ok && resp.data)
+      sportFetchedAt[sport] = Date.now()
+      sportFailed[sport] = !ok
+      if (ok) {
         applySportSnapshot(sport, resp.data, false)
-        checkNotifications()
-      } else {
-        errorMessage = (resp && resp.error) ? Diagnostics.errorCode(resp.error) : "Provider unavailable"
+        checkNotifications(sport)
+      } else if (isVisibleSport(sport)) {
+        errorMessage = Fmt.sportLabel(sport) + " scores unavailable"
       }
+      updateLoading()
       scheduleNextPoll()
     })
   }
@@ -696,7 +796,7 @@ Item {
           }
         }
 
-        if (sp === "mlb" && m.status === "live") {
+        if (Fmt.sportFamily(sp) === "mlb" && m.status === "live") {
           m.liveTime = "▲7th"
           m.situation = {
             sport: "mlb",
@@ -709,12 +809,12 @@ Item {
           }
         }
 
-        if (sp === "nfl" && m.status === "live") {
+        if (Fmt.sportFamily(sp) === "nfl" && m.status === "live") {
           m.situation = {
             sport: "nfl",
             down: 2, distance: 6, yardLine: 86,
             downDistanceText: "2nd & 6",
-            possessionTeamId: "3", possessionText: "ATL 14",
+            possessionTeamId: m.home.id, possessionText: "ATL 14",
             isRedZone: true,
             homeTimeouts: 3, awayTimeouts: 2,
             lastPlayText: "C. Williams pass short middle to D. Moore for 11 yds to ATL 14.",
@@ -856,20 +956,29 @@ Item {
   }
 
   // ---- Notifications & Anti-Spoiler Diffing -------------------------------
-  function checkNotifications() {
-    var diff = Model.diffMatchNotifications(allMatches, lastSeenMatches, selectedTeamIds, {
-      baseline: notificationBaselinePending,
-      antiSpoiler: antiSpoiler,
+  function checkNotifications(sport) {
+    notificationBaselinePending = false
+    if (followedSports.indexOf(sport) === -1) return
+    var snap = sportSnapshots[sport] || {}
+    var hideScores = antiSpoiler || spoilerWindowHours > 0
+    // The first look at a game only records it, so nothing fires at startup.
+    var diff = Model.diffMatchNotifications(snap.matches, lastSeenMatches[sport], {
+      activeSport: sport,
+      favoriteIds: (savedState[sport] || {}).teamIds || [],
+      antiSpoiler: hideScores,
       nowMs: Date.now()
     })
-    lastSeenMatches = diff.seen
-    notificationBaselinePending = false
-    if (!enableNotifications || !diff.alerts || diff.alerts.length === 0) return
-    for (var i = 0; i < diff.alerts.length; i++) {
-      var a = diff.alerts[i]
-      if (!a) continue
-      sendWorkerRequest("notify", { title: a.title || "OmaSports", body: a.body || "", urgency: a.urgency || "normal" })
-      if (!antiSpoiler && a.matchId) {
+    lastSeenMatches[sport] = diff.nextSeen
+    for (var i = 0; i < diff.notifications.length; i++) {
+      var a = diff.notifications[i]
+      if (enableNotifications) {
+        sendWorkerRequest("notify", {
+          title: a.title || "OmaSports",
+          body: Model.escapeNotificationMarkup(a.body),
+          urgency: a.urgency || "normal"
+        })
+      }
+      if (!hideScores && a.kind === "score" && a.matchId) {
         scoreFlashMatchId = String(a.matchId)
         scoreFlashLabel = String(a.title || "SCORE!")
         flashResetTimer.restart()
@@ -908,14 +1017,19 @@ Item {
       refreshTimer.stop()
       return
     }
-    var ms = Policy.nextPollDelay({
-      hasLiveFollowed: favoriteLive,
-      hasAnyLive: liveCount > 0,
-      panelOpen: panelOpened,
-      activeSport: activeSport,
-      refreshMinutes: (savedState && savedState.refreshMinutes) || 5
-    })
-    refreshTimer.interval = Math.max(15000, Number(ms) || 60000)
+    if (mockMode) {
+      refreshTimer.interval = 60000
+      refreshTimer.restart()
+      return
+    }
+    var now = Date.now()
+    var next = Infinity
+    var list = trackedSports()
+    for (var i = 0; i < list.length; i++) {
+      if (!inflightSports[list[i]]) next = Math.min(next, sportDueAt(list[i], now))
+    }
+    if (!isFinite(next)) next = now + 60000   // every sport is loading; its reply reschedules
+    refreshTimer.interval = Math.max(1000, next - now)
     refreshTimer.restart()
   }
 
@@ -928,29 +1042,48 @@ Item {
       if (!mockMode && monitoringAllowed()) startRound()
       return
     }
-    if (Fmt.SPORT_ORDER.indexOf(s) === -1) return
+    if (enabledSports.indexOf(s) === -1) return
     matchdayMode = false
     showingSettings = false
     activeSport = s
-    syncSportSelectionFromState(s)
-    standingsGroup = ""
+    showActiveSport()
+  }
+
+  // Load the newly selected sport's own data; never leave another sport's rows up.
+  function showActiveSport() {
+    syncSportSelectionFromState(activeSport)
+    var snap = sportSnapshots[activeSport] || {}
+    allMatches = snap.matches || []
+    standingsMap = snap.standings || {}
+    leagueNews = snap.news || (mockMode ? leagueNews : [])
+    errorMessage = ""
+    ensureStandingsSelection()
     persistState()
-    if (mockMode) {
-      var snap = sportSnapshots[s]
-      if (snap) {
-        allMatches = snap.matches || []
-        standingsMap = snap.standings || {}
-        ensureStandingsSelection()
-      } else {
-        finishMockRound()
-      }
+    updateLoading()
+    if (leagueNews.length === 0) delete sportFetchedAt[activeSport]   // background fetches skip news
+    if (activeSport === "football" && featuredMatch) fetchMatchDetail(featuredMatch.id, featuredMatch.pageUrl, false)
+    hydrateActiveSnapshotThenRefresh()
+  }
+
+  function setSportEnabled(sport, on) {
+    var list = enabledSports.slice()
+    var idx = list.indexOf(sport)
+    if (Fmt.SPORT_ORDER.indexOf(sport) === -1 || (idx !== -1) === on) return
+    if (on) list.push(sport)
+    else if (list.length > 1) list.splice(idx, 1)
+    else return   // at least one sport stays on
+    savedState = Object.assign({}, savedState, { enabledSports: Model.normalizeEnabledSports(list) })
+    if (enabledSports.indexOf(activeSport) === -1) {
+      activeSport = enabledSports[0]
+      showActiveSport()
     } else {
-      hydrateActiveSnapshotThenRefresh()
+      persistState()
+      if (on && !mockMode) startRound()
     }
   }
 
   function cycleSport(delta) {
-    var ring = ["matchday"].concat(Fmt.SPORT_ORDER)
+    var ring = ["matchday"].concat(enabledSports)
     var cur = matchdayMode ? "matchday" : activeSport
     var idx = ring.indexOf(cur)
     if (idx < 0) idx = 0
@@ -960,7 +1093,10 @@ Item {
 
   function refresh() {
     if (mockMode) finishMockRound()
-    else startRound()
+    else {
+      failedLogoKeys = ({})
+      startRound(true)
+    }
   }
 
   function toggleSpoiler() {
@@ -1018,6 +1154,9 @@ Item {
     savedState = next
     if (s === activeSport) selectedTeamIds = ids
     persistState()
+    if (mockMode) return
+    if (s === "football") delete sportFetchedAt.football   // team pages are fetched per team
+    startRound()
   }
 
   function toggleFollowLeague(leagueId) {
@@ -1061,7 +1200,7 @@ Item {
       eventId: String(match.id || "match"),
       title: title,
       startIso: String(match.time || new Date().toISOString()),
-      durationMinutes: match.sport === "mlb" ? 180 : 120,
+      durationMinutes: ["mlb", "nfl"].indexOf(Fmt.sportFamily(match.sport)) !== -1 ? 180 : 120,
       location: String(match.venue || match.circuitName || ""),
       description: String(match.leagueName || Fmt.sportLabel(match.sport))
     }, function(resp) {
@@ -1081,23 +1220,37 @@ Item {
   }
 
   function diagnosticInfo() {
-    return Diagnostics.formatReport({
+    return Diagnostics.build({
       pluginVersion: pluginVersion,
-      activeSport: activeSport,
+      sport: matchdayMode ? "matchday" : activeSport,
       provider: activeSport === "football" ? "FotMob" : (activeSport === "f1" ? "ESPN/Jolpica/OpenF1" : "ESPN"),
-      matchCount: allMatches.length,
-      liveCount: liveCount,
+      opened: panelOpened,
+      mock: mockMode,
+      qtVersion: Qt.version,
+      platform: Qt.platform.os,
+      loading: loading,
+      hasData: allMatches.length > 0,
+      fetchedOnce: lastUpdated.getTime() > 0,
       loadedFromCache: loadedFromCache,
+      lastUpdatedMs: lastUpdated.getTime(),
       errorMessage: errorMessage,
-      failedLeagues: failedLeagues,
-      mockMode: mockMode
+      failedSources: failedLeagues.length,
+      knownCrests: Object.keys(knownLogoKeys).length,
+      backgroundUpdates: backgroundUpdates,
+      showBarTicker: showBarTicker,
+      showSpotlight: showSpotlight,
+      showNewsWire: showNewsWire,
+      antiSpoiler: antiSpoiler,
+      enableNotifications: enableNotifications
     })
   }
 
   function copyDiagnosticInfo() {
-    statusBannerText = "Diagnostics ready"
+    var text = diagnosticInfo()
+    Quickshell.clipboardText = text
+    statusBannerText = "Diagnostics copied"
     bannerClearTimer.restart()
-    return diagnosticInfo()
+    return text
   }
 
   function ipcThrottle() {
@@ -1109,7 +1262,7 @@ Item {
 
   // ---- IpcHandler (preserves 100% of v1.5 IPC + adds v2.0 commands) -------
   IpcHandler {
-    target: "miguel.omasports"
+    target: "calavan.omasports"
 
     function open(): void { if (root.activePanel && root.activePanel.openFromHotkey) root.activePanel.openFromHotkey(); else if (root.activePanel) root.activePanel.open() }
     function close(): void { if (root.activePanel) root.activePanel.close() }
@@ -1134,10 +1287,17 @@ Item {
     function toggleSpotlight(): void { if (root.ipcThrottle()) { root.showSpotlight = !root.showSpotlight; root.persistState() } }
     function toggleNewsWire(): void { if (root.ipcThrottle()) { root.showNewsWire = !root.showNewsWire; root.persistState() } }
     function setNotifications(enabled: bool): void { root.enableNotifications = enabled; root.persistState() }
-    function setMockMode(enabled: bool): void { root.mockModeOverride = enabled; if (enabled) root.finishMockRound(); else root.startRound() }
+    function setMockMode(enabled: bool): void { root.mockModeOverride = enabled; if (enabled) root.finishMockRound(); else root.startRound(true) }
     function sport(name: string): void { if (root.ipcThrottle()) root.switchSport(name) }
     function setSuppressFocus(suppress: bool): void { root.suppressFocus = suppress }
     function setTargetScreen(screenName: string): void { root.targetScreenName = screenName }
+    function setEnabledSports(csv: string): void {
+      var want = Model.normalizeEnabledSports(csv.split(","))
+      for (var i = 0; i < want.length; i++) root.setSportEnabled(want[i], true)
+      var have = root.enabledSports.slice()
+      for (var j = 0; j < have.length; j++) if (want.indexOf(have[j]) === -1) root.setSportEnabled(have[j], false)
+    }
+    function getEnabledSports(): string { return root.enabledSports.join(",") }
     function getActiveSport(): string { return root.matchdayMode ? "matchday" : root.activeSport }
     function getMockMode(): bool { return root.mockMode }
     function getPanelGeometry(): string { return root.activePanel && root.activePanel.getPanelGeometry ? root.activePanel.getPanelGeometry() : "{}" }
@@ -1193,7 +1353,10 @@ Item {
         retries: false
       })
     }
-    function testPausedCallbacks(): void { if (root.monitoringAllowed()) root.startRound() }
+    function testMoveCursor(steps: int): void { if (root.activePanel) root.activePanel.testMoveCursor(steps) }
+    function testViewState(): string { return root.activePanel ? root.activePanel.testViewState() : "{}" }
+    function testSelectStandings(name: string): void { root.selectStandingsGroup(name) }
+    function testPausedCallbacks(): void { if (root.monitoringAllowed()) root.startRound(true) }
   }
 
   // ---- Lazy Overlay Surfaces (Zero idle cost; fixes Omarchy 4.5 summon!) --

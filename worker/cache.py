@@ -30,14 +30,14 @@ from worker.security import (
 
 
 class SportsCache:
-    """Thread-safe SQLite WAL cache under ~/.cache/omarchy-omasports/cache.sqlite."""
+    """Thread-safe SQLite WAL cache under ~/.cache/omarchy-calavan-omasports/cache.sqlite."""
 
     def __init__(self, db_path: str | None = None) -> None:
         self._lock = threading.Lock()
         if db_path is None:
             fd = cache_root_dir()
             os.close(fd)
-            db_path = os.path.join(canonical_home(), ".cache", "omarchy-omasports", "cache.sqlite")
+            db_path = os.path.join(canonical_home(), ".cache", "omarchy-calavan-omasports", "cache.sqlite")
         self._db_path = db_path
         self._conn = sqlite3.connect(self._db_path, timeout=5.0, check_same_thread=False)
         with contextlib.suppress(OSError):
@@ -242,7 +242,7 @@ class SportsCache:
             self._conn.commit()
 
     def scan_crests(self) -> list[str]:
-        """Scan ~/.cache/omarchy-omasports/logos using SQLite (mtime_ns, size) index.
+        """Scan ~/.cache/omarchy-calavan-omasports/logos using SQLite (mtime_ns, size) index.
 
         Files whose (mtime_ns, size) match the index AND pass regular-file/uid
         checks are accepted in O(1) stat without re-reading PNG bytes. Any new

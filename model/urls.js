@@ -40,11 +40,17 @@ function isTrustedCrestUrl(raw, sport) {
   return trustedHttpsUrl(raw, hosts) !== ""
 }
 
+// ESPN's version of a college logo made for dark backgrounds, or "".
+function darkCrestUrl(raw) {
+  var url = String(raw || "")
+  return /\/teamlogos\/ncaa\/500\/\d+\.png$/.test(url) ? url.replace("/ncaa/500/", "/ncaa/500-dark/") : ""
+}
+
 function matchExternalUrl(match) {
   if (!match) return ""
   var sport = String(match.sport || "football").toLowerCase()
   var raw = String(match.pageUrl || "").trim()
-  var base = "https://www.espn.com/" + sport
+  var base = Core.espnPageForSport(sport)
   var hosts = ["espn.com"]
   if (sport === "football") {
     base = "https://www.fotmob.com"
@@ -58,7 +64,7 @@ function matchExternalUrl(match) {
   // a useless bare-host root. F1 has no fixed base — only fully-qualified
   // Wikipedia or formula1.com links reach this branch.
   if (raw.charAt(0) === "/" && raw.charAt(1) !== "/") {
-    if (sport === "football" || sport === "nba" || sport === "nfl" || sport === "mlb" || sport === "nhl") {
+    if (sport !== "f1" && Core.sportEntry(sport)) {
       return base + raw
     }
   }

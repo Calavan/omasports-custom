@@ -13,19 +13,60 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import re
 import urllib.parse
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from worker.http_pool import KeepAliveHTTPSPool
-from worker.security import DATA_HOSTS
+from worker.memo import TimedCache
+from worker.security import DATA_HOSTS, FETCH_HARD_MAX_BYTES
 
 ESPN_SPORTS = {
     "nba": ("basketball/nba", "NBA"),
     "nfl": ("football/nfl", "NFL"),
     "mlb": ("baseball/mlb", "MLB"),
     "nhl": ("hockey/nhl", "NHL"),
+    "ncaaf": ("football/college-football", "NCAA Football"),
+    "ncaam": ("basketball/mens-college-basketball", "NCAA Men's Basketball"),
+    "ncaaw": ("basketball/womens-college-basketball", "NCAA Women's Basketball"),
+    "ncaab": ("baseball/college-baseball", "NCAA Baseball"),
+    "ncaas": ("baseball/college-softball", "NCAA Softball"),
+    "ncaah": ("hockey/mens-college-hockey", "NCAA Men's Hockey"),
 }
+# College sports share rules and situation data with a pro sport.
+COLLEGE_FAMILY = {"ncaaf": "nfl", "ncaam": "nba", "ncaaw": "nba", "ncaab": "mlb", "ncaas": "mlb", "ncaah": "nhl"}
+# ESPN lists only featured games unless a division is requested:
+# 80 is all of FBS football, 50 is all of Division I basketball.
+COLLEGE_GROUPS = {"ncaaf": "80", "ncaam": "50", "ncaaw": "50"}
+
+# A busy college day is about 1.7 MB and college basketball standings are over 6 MB.
+PRO_MAX_BYTES = 2 * 1024 * 1024
+COLLEGE_MAX_BYTES = FETCH_HARD_MAX_BYTES
+
+# Only yesterday and today (UTC) can hold live games, so the rest is reused.
+DISTANT_DAY_TTL = 600.0
+STANDINGS_TTL = 300.0
+COLLEGE_STANDINGS_TTL = 1800.0
+NEWS_TTL = 900.0
+
+
+def family_of(sport_code: str) -> str:
+    return COLLEGE_FAMILY.get(sport_code, sport_code)
+
+
+def scoreboard_url(sport_code: str, day: str) -> str:
+    path = ESPN_SPORTS[sport_code][0]
+    url = f"https://site.api.espn.com/apis/site/v2/sports/{path}/scoreboard?dates={day}"
+    if sport_code not in COLLEGE_FAMILY:
+        return url + "&limit=50"
+    group = COLLEGE_GROUPS.get(sport_code)
+    return url + "&limit=1000" + (f"&groups={group}" if group else "")
+
+
+def sport_page(sport_code: str) -> str:
+    return "https://www.espn.com/" + ESPN_SPORTS[sport_code][0].split("/")[1]
 
 
 def _as_dict(v: Any) -> dict[str, Any]:
@@ -111,13 +152,14 @@ def _parse_situation(comp: dict[str, Any], sport_code: str, status: str) -> dict
     if home_wp >= 0 and away_wp < 0:
         away_wp = round(100.0 - home_wp, 1)
 
-    if sport_code == "mlb":
+    family = family_of(sport_code)
+    if family == "mlb":
         pitcher_obj = _as_dict(sit.get("pitcher"))
         batter_obj = _as_dict(sit.get("batter"))
         p_ath = _as_dict(pitcher_obj.get("athlete"))
         b_ath = _as_dict(batter_obj.get("athlete"))
         return {
-            "sport": "mlb",
+            "sport": sport_code,
             "onFirst": bool(sit.get("onFirst")),
             "onSecond": bool(sit.get("onSecond")),
             "onThird": bool(sit.get("onThird")),
@@ -133,9 +175,9 @@ def _parse_situation(comp: dict[str, Any], sport_code: str, status: str) -> dict
             "awayWinProb": away_wp,
         }
 
-    if sport_code == "nfl":
+    if family == "nfl":
         return {
-            "sport": "nfl",
+            "sport": sport_code,
             "down": _to_int(sit.get("down"), 0),
             "distance": _to_int(sit.get("distance"), 0),
             "yardLine": _to_int(sit.get("yardLine"), 50),
@@ -172,7 +214,8 @@ def parse_scoreboard(
 
     events = _as_list(data.get("events"))
     leagues = _as_list(data.get("leagues"))
-    league_title = str((_as_dict(leagues[0]).get("name") if leagues else "") or default_league)
+    college = sport_code in COLLEGE_FAMILY
+    league_title = default_league if college else str((_as_dict(leagues[0]).get("name") if leagues else "") or default_league)
 
     matches: list[dict[str, Any]] = []
     broadcasts: dict[str, str] = {}
@@ -248,13 +291,18 @@ def parse_scoreboard(
         situation = _parse_situation(comp, sport_code, status)
         venue = _as_dict(comp.get("venue"))
         season = _as_dict(comp.get("season"))
+        # Bowl and tournament names arrive as an event note.
+        notes = [_as_dict(n) for n in _as_list(comp.get("notes"))]
+        note = next((str(n.get("headline")) for n in notes if n.get("headline")), "") if college else ""
+        links = [_as_dict(link) for link in _as_list(e.get("links"))]
+        game_page = next((u for u in (_trusted_espn_url(link.get("href")) for link in links) if u), "")
         m_obj: dict[str, Any] = {
             "id": mid,
             "sport": sport_code,
             "leagueId": sport_code,
             "leagueName": league_title,
             "venue": str(venue.get("fullName") or ""),
-            "round": str(season.get("slug") or ""),
+            "round": note or str(season.get("slug") or ""),
             "home": home,
             "away": away,
             "status": status,
@@ -265,7 +313,7 @@ def parse_scoreboard(
             "statusReason": str(st_type.get("shortDetail") or ""),
             "liveTime": str(st_type.get("shortDetail") or st.get("displayClock") or "LIVE") if status == "live" else "",
             "time": str(e.get("date") or ""),
-            "pageUrl": f"https://www.espn.com/{sport_code}",
+            "pageUrl": game_page or sport_page(sport_code),
         }
         if bc:
             m_obj["broadcast"] = bc
@@ -276,6 +324,26 @@ def parse_scoreboard(
     return matches, broadcasts, leaders
 
 
+def _standings_groups(data: dict[str, Any], college: bool) -> list[tuple[str, list[Any]]]:
+    """Return (name, entries) per table. Colleges may nest divisions in a conference."""
+    out: list[tuple[str, list[Any]]] = []
+
+    def collect(group: dict[str, Any], parent: str, fallback: str) -> None:
+        name = (f"{parent} \u00b7 " if parent else "") + str(group.get("name") or fallback)
+        entries = _as_list(_as_dict(group.get("standings")).get("entries"))
+        children = _as_list(group.get("children"))
+        if entries or not college:
+            out.append((name, entries))
+        else:
+            for idx, child in enumerate(children):
+                collect(_as_dict(child), name, f"Group {idx + 1}")
+
+    for g_idx, group_raw in enumerate(_as_list(data.get("children"))):
+        if _as_dict(group_raw):
+            collect(_as_dict(group_raw), "", f"Group {g_idx + 1}")
+    return out
+
+
 def parse_standings(raw: bytes | str, sport_code: str) -> dict[str, list[dict[str, Any]]]:
     try:
         data = json.loads(raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw)
@@ -284,12 +352,9 @@ def parse_standings(raw: bytes | str, sport_code: str) -> dict[str, list[dict[st
     if not isinstance(data, dict):
         return {}
     result: dict[str, list[dict[str, Any]]] = {}
-    for g_idx, group_raw in enumerate(_as_list(data.get("children"))):
-        group = _as_dict(group_raw)
-        if not group:
-            continue
-        group_name = str(group.get("name") or f"Group {g_idx + 1}")
-        entries = _as_list(_as_dict(group.get("standings")).get("entries"))
+    college = sport_code in COLLEGE_FAMILY
+    for group_name, entries in _standings_groups(data, college):
+        seeded = not college
         rows: list[dict[str, Any]] = []
         for e_idx, entry_raw in enumerate(entries):
             entry = _as_dict(entry_raw)
@@ -299,8 +364,20 @@ def parse_standings(raw: bytes | str, sport_code: str) -> dict[str, list[dict[st
             stat_map: dict[str, dict[str, Any]] = {
                 str(s.get("name")): s
                 for s in _as_list(entry.get("stats"))
-                if isinstance(s, dict) and s.get("name")
+                if isinstance(s, dict)
+                and s.get("name")
+                # Colleges repeat every stat for home, away and conference games
+                # under a prefixed type; only unprefixed ones are season totals.
+                and not (college and "_" in str(s.get("type") or ""))
             }
+            conf_record = next(
+                (
+                    str(s.get("displayValue") or "")
+                    for s in _as_list(entry.get("stats"))
+                    if isinstance(s, dict) and s.get("type") == "vsconf"
+                ),
+                "",
+            )
             wins = _to_int(_as_dict(stat_map.get("wins")).get("displayValue") or _as_dict(stat_map.get("wins")).get("value"))
             losses = _to_int(_as_dict(stat_map.get("losses")).get("displayValue") or _as_dict(stat_map.get("losses")).get("value"))
             ties = _to_int(
@@ -308,6 +385,13 @@ def parse_standings(raw: bytes | str, sport_code: str) -> dict[str, list[dict[st
                 or _as_dict(stat_map.get("otLosses")).get("displayValue")
                 or _as_dict(stat_map.get("ties")).get("value")
             )
+            if college:
+                # Some college feeds leave out losses and only give the record.
+                record = re.fullmatch(
+                    r"(\d+)-(\d+)(?:-(\d+))?", str(_as_dict(stat_map.get("overall")).get("displayValue") or "")
+                )
+                if record:
+                    wins, losses, ties = (int(part or 0) for part in record.groups())
             played = wins + losses + ties
             pts = (
                 _as_dict(stat_map.get("pts")).get("displayValue")
@@ -328,6 +412,7 @@ def parse_standings(raw: bytes | str, sport_code: str) -> dict[str, list[dict[st
             gb_entry = _as_dict(stat_map.get("gamesBehind"))
             gb = str(gb_entry.get("displayValue") if gb_entry.get("displayValue") is not None else gb_entry.get("value", "\u2013"))
             seed = _to_int(_as_dict(stat_map.get("playoffSeed")).get("displayValue"), e_idx + 1)
+            seeded = seeded or seed > 0
             logos = _as_list(team.get("logos"))
             logo = str((_as_dict(logos[0]).get("href") if logos else "") or team.get("logo") or "")
             zone = ""
@@ -356,9 +441,16 @@ def parse_standings(raw: bytes | str, sport_code: str) -> dict[str, list[dict[st
                     "gb": gb,
                     "pts": str(pts),
                     "zone": zone,
+                    **({"conf": conf_record} if conf_record else {}),
                 }
             )
-        rows.sort(key=lambda r: _to_int(r["pos"], 99))
+        if seeded:
+            rows.sort(key=lambda r: _to_int(r["pos"], 99))
+        else:
+            # ESPN does not rank these college tables, so rank by winning record.
+            rows.sort(key=lambda r: (-_to_float(r["pct"], 0.0), -r["wins"], r["name"]))
+            for rank, row in enumerate(rows, 1):
+                row["pos"] = str(rank)
         result[group_name] = rows
     return result
 
@@ -391,64 +483,86 @@ def parse_news(raw: bytes | str) -> list[dict[str, Any]]:
 
 def fetch_espn_round(
     pool: KeepAliveHTTPSPool,
-    executor: concurrent.futures.ThreadPoolExecutor,
+    executor: concurrent.futures.Executor,
     *,
     sport_code: str,
     include_news: bool = True,
+    memo: TimedCache | None = None,
+    force: bool = False,
 ) -> dict[str, Any]:
-    """Fetch 5-day ESPN slate + standings + news in parallel over keep-alive HTTPS."""
+    """Fetch 5-day ESPN slate + standings + news in parallel over keep-alive HTTPS.
+
+    Raises OSError when no day could be read. "failedDays" lists the days that
+    failed, so the caller can keep what it already had for them. A failed
+    standings or news request is reported as None.
+    """
     espn_path, default_league = ESPN_SPORTS[sport_code]
+    college = sport_code in COLLEGE_FAMILY
+    max_bytes = COLLEGE_MAX_BYTES if college else PRO_MAX_BYTES
     now = datetime.now(timezone.utc)
-    dates = [(now + timedelta(days=offset)).strftime("%Y%m%d") for offset in (-2, -1, 0, 1, 2)]
 
-    def fetch_day(day: str) -> tuple[list[dict[str, Any]], dict[str, str], dict[str, list[dict[str, Any]]]]:
-        url = f"https://site.api.espn.com/apis/site/v2/sports/{espn_path}/scoreboard?dates={day}&limit=50"
+    def load(url: str, ttl: float, limit: int, parse: Callable[[bytes], Any]) -> Any:
+        """Return the parsed response, or None if it could not be fetched."""
+        if memo is not None and ttl > 0 and not force:
+            cached = memo.get(url, ttl)
+            if cached is not None:
+                return cached
         try:
-            _, _, raw = pool.get(url, allowed_hosts=DATA_HOSTS, max_bytes=2 * 1024 * 1024, timeout=10.0)
-            return parse_scoreboard(raw, sport_code, default_league)
+            _, _, raw = pool.get(url, allowed_hosts=DATA_HOSTS, max_bytes=limit, timeout=10.0)
+            json.loads(raw)
+            value = parse(raw)
         except Exception:
-            return [], {}, {}
+            return None
+        if memo is not None and ttl > 0:
+            memo.put(url, value)
+        return value
 
-    def fetch_st() -> dict[str, list[dict[str, Any]]]:
-        url = f"https://site.api.espn.com/apis/v2/sports/{espn_path}/standings"
-        try:
-            _, _, raw = pool.get(url, allowed_hosts=DATA_HOSTS, max_bytes=2 * 1024 * 1024, timeout=10.0)
-            return parse_standings(raw, sport_code)
-        except Exception:
-            return {}
-
-    def fetch_nw() -> list[dict[str, Any]]:
-        if not include_news:
-            return []
-        url = f"https://site.api.espn.com/apis/site/v2/sports/{espn_path}/news?limit=5"
-        try:
-            _, _, raw = pool.get(url, allowed_hosts=DATA_HOSTS, max_bytes=1024 * 1024, timeout=10.0)
-            return parse_news(raw)
-        except Exception:
-            return []
-
-    day_futs = [executor.submit(fetch_day, d) for d in dates]
-    st_fut = executor.submit(fetch_st)
-    nw_fut = executor.submit(fetch_nw)
+    day_futs = {}
+    for offset in (-2, -1, 0, 1, 2):
+        day = (now + timedelta(days=offset)).strftime("%Y%m%d")
+        ttl = 0.0 if offset in (-1, 0) else DISTANT_DAY_TTL
+        day_futs[day] = executor.submit(
+            load, scoreboard_url(sport_code, day), ttl, max_bytes,
+            lambda raw: parse_scoreboard(raw, sport_code, default_league),
+        )
+    st_fut = executor.submit(
+        load, f"https://site.api.espn.com/apis/v2/sports/{espn_path}/standings",
+        COLLEGE_STANDINGS_TTL if college else STANDINGS_TTL, max_bytes,
+        lambda raw: parse_standings(raw, sport_code),
+    )
+    nw_fut = executor.submit(
+        load, f"https://site.api.espn.com/apis/site/v2/sports/{espn_path}/news?limit=5",
+        NEWS_TTL, 1024 * 1024, parse_news,
+    ) if include_news else None
 
     by_id: dict[str, dict[str, Any]] = {}
     broadcasts: dict[str, str] = {}
     leaders: dict[str, list[dict[str, Any]]] = {}
+    failed_days: list[str] = []
 
-    for fut in day_futs:
-        day_matches, day_bc, day_ldr = fut.result()
+    for day, fut in day_futs.items():
+        result = fut.result()
+        if result is None:
+            failed_days.append(day)
+            continue
+        day_matches, day_bc, day_ldr = result
         for m in day_matches:
             if m["id"]:
                 by_id[m["id"]] = m
         broadcasts.update(day_bc)
         leaders.update(day_ldr)
 
-    matches = sorted(by_id.values(), key=lambda x: str(x.get("time") or ""))
+    standings = st_fut.result()
+    news = nw_fut.result() if nw_fut else None
+    if len(failed_days) == len(day_futs):
+        raise OSError("ESPN scores unavailable")
+
     return {
         "sport": sport_code,
-        "matches": matches,
-        "standings": st_fut.result(),
+        "matches": sorted(by_id.values(), key=lambda x: str(x.get("time") or "")),
+        "standings": standings,
         "broadcasts": broadcasts,
         "leaders": leaders,
-        "news": nw_fut.result(),
+        "news": news,
+        "failedDays": failed_days,
     }

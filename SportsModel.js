@@ -53,11 +53,17 @@ function statePayload() { return Core.statePayload.apply(null, arguments) }
 function isEspnScoreboardPayload() { return Core.isEspnScoreboardPayload.apply(null, arguments) }
 function isEspnStandingsPayload() { return Core.isEspnStandingsPayload.apply(null, arguments) }
 function isF1CalendarPayload() { return Core.isF1CalendarPayload.apply(null, arguments) }
+function sportEntry() { return Core.sportEntry.apply(null, arguments) }
+function isCollegeSport() { return Core.isCollegeSport.apply(null, arguments) }
+function sportFamily() { return Core.sportFamily.apply(null, arguments) }
+function espnPageForSport() { return Core.espnPageForSport.apply(null, arguments) }
+function normalizeEnabledSports() { return Core.normalizeEnabledSports.apply(null, arguments) }
 function monogramText() { return Core.monogramText.apply(null, arguments) }
 function cleanPageUrl() { return Urls.cleanPageUrl.apply(null, arguments) }
 function trustedHost() { return Urls.trustedHost.apply(null, arguments) }
 function trustedHttpsUrl() { return Urls.trustedHttpsUrl.apply(null, arguments) }
 function isTrustedCrestUrl() { return Urls.isTrustedCrestUrl.apply(null, arguments) }
+function darkCrestUrl() { return Urls.darkCrestUrl.apply(null, arguments) }
 function matchExternalUrl() { return Urls.matchExternalUrl.apply(null, arguments) }
 function matchDetailUrl() { return Urls.matchDetailUrl.apply(null, arguments) }
 function mergePages() { return Matches.mergePages.apply(null, arguments) }

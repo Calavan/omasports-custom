@@ -88,6 +88,7 @@ Item {
           }
         }
         Row {
+          anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(2)
           Repeater {
             model: 3

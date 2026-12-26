@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// S-Tier Long-Running Burn-In & Memory Leak Test Suite for miguel.omasports
+// S-Tier Long-Running Burn-In & Memory Leak Test Suite for calavan.omasports
 // Simulates 100 consecutive polling cycles (mockRound) in a fast loop.
 // Measures heap allocation, array count bounds, and verifies seenMap TTL pruning.
 import { readFileSync } from "node:fs"

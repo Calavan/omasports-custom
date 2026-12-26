@@ -37,7 +37,7 @@ function build(s) {
     : "never"
   var lines = [
     "OmaSports diagnostics",
-    "plugin: miguel.omasports " + String(state.pluginVersion || "unknown"),
+    "plugin: calavan.omasports " + String(state.pluginVersion || "unknown"),
     "sport: " + String(state.sport || "unknown") + " (" + String(state.provider || "unknown") + ")",
     "panel: " + (state.opened ? "open" : "closed") + ", mock=" + (state.mock ? "on" : "off"),
     "qt: " + String(state.qtVersion || "unknown") + " (" + String(state.platform || "unknown") + ")",

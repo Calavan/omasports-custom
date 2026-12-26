@@ -1,6 +1,6 @@
-# 🛠️ Development & Engineering Playbook: OmaSports (`miguel.omasports`)
+# 🛠️ Development & Engineering Playbook: OmaSports (`calavan.omasports`)
 
-This document is the operational manual for developers working on the `miguel.omasports` Omarchy plugin. Follow these instructions, conventions, and architectural contracts to prevent regressions and maintain desktop harmony.
+This document is the operational manual for developers working on the `calavan.omasports` Omarchy plugin. Follow these instructions, conventions, and architectural contracts to prevent regressions and maintain desktop harmony.
 
 ---
 
@@ -15,10 +15,14 @@ When developing or executing tests on the user's live system:
 
 ## 2. Architecture & Codebase Map
 
+> The file tree below is upstream's and still describes 1.5. In 2.0 the UI is in `views/` and
+> `components/`, fetching is in `worker/`, and state is in `Service.qml`. College sports live in
+> `worker/providers/espn.py`, `model/college.js` and `stores/Formatters.js`. See [LOCAL-FORK.md](LOCAL-FORK.md).
+
 The plugin uses a clean decoupled architecture: **pure JavaScript data engine** + **modular QML views**.
 
 ```
-miguel.omasports/
+calavan.omasports/
 ├── SportsModel.js         # Public facade: QML .imports the model modules and re-exports the same API
 ├── model/
 │   ├── core.js            # Catalogs, constants, state parsing, provider-neutral helpers
@@ -33,7 +37,7 @@ miguel.omasports/
 ├── controllers/
 │   ├── PanelPolicy.js     # Pure polling/status/IPC policy used by Panel.qml
 │   └── PanelDiagnostics.js# Sanitized support summary builder
-├── Panel.qml              # Main panel coordinator, IPC target "miguel.omasports", layout, fixed header & focus management
+├── Panel.qml              # Main panel coordinator, IPC target "calavan.omasports", layout, fixed header & focus management
 ├── PanelHeader.qml        # Fixed header: compact sport picker, tabs, live indicators, refresh & settings
 ├── FixturesTab.qml        # Schedule tab: spotlight, recent/upcoming sections with expansion, team filters
 ├── LiveTab.qml            # Dedicated live score feed, live count badge, idle fallback card
@@ -104,12 +108,12 @@ miguel.omasports/
 ## 3. Quickshell IPC Protocol
 
 All IPC commands are sent via the running Omarchy shell:
-`omarchy-shell miguel.omasports <method> [args...]`
+`omarchy-shell calavan.omasports <method> [args...]`
 
 | Method | Arguments | Description |
 | :--- | :--- | :--- |
 | `route` | `tabName: string` (`"fixtures"`, `"live"`, `"standings"`, `"settings"`) | Opens the panel and routes directly to the requested tab. |
-| `sport` | `sportName: string` (`"football"`, `"f1"`, `"nba"`, `"nfl"`, `"mlb"`, `"nhl"`) | Switches active sport and triggers background fetch. |
+| `sport` | `sportName: string` (`"football"`, `"f1"`, `"nba"`, `"nfl"`, `"mlb"`, `"nhl"`, `"ncaaf"`, `"ncaam"`, `"ncaaw"`, `"ncaab"`, `"ncaas"`, `"ncaah"`) | Switches active sport and triggers background fetch. |
 | `getActiveSport` | *none* | Returns the currently active sport string (e.g. `"football"`). |
 | `getRoute` / `getOpened` | *none* | Returns current panel route / visibility for safe test orchestration. |
 | `getAntiSpoiler` / `getNotifications` | *none* | Returns notification privacy settings. |

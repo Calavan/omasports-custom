@@ -72,7 +72,7 @@ test("diagnostics are sanitized and stable-coded", () => {
     showNewsWire: true, antiSpoiler: true, enableNotifications: false
   })
   assert.match(text, /^OmaSports diagnostics/)
-  assert.match(text, /plugin: miguel\.omasports 1\.5\.1/)
+  assert.match(text, /plugin: calavan\.omasports 1\.5\.1/)
   assert.match(text, /sport: football \(FotMob\)/)
   assert.match(text, /last-error: provider-partial/)
   assert.match(text, /cache: 12 crests, 1 pending/)
@@ -100,8 +100,8 @@ test("panel state parsing, migration fallbacks and serialization", () => {
   assert.equal(State.tabName(1), "live")
   assert.equal(State.tabName(2), "standings")
   assert.equal(State.tabName(3), "settings")
-  assert.equal(State.stateFilePath("/home/test"), "/home/test/.config/omarchy/sports-favorites.json")
-  assert.equal(State.stateFilePath(""), "/.config/omarchy/sports-favorites.json")
+  assert.equal(State.stateFilePath("/home/test"), "/home/test/.config/omarchy/calavan.omasports.json")
+  assert.equal(State.stateFilePath(""), "/.config/omarchy/calavan.omasports.json")
   assert.deepEqual(
     JSON.parse(JSON.stringify(State.settings({ sport: "f1", antiSpoiler: true },
       { backgroundUpdates: true, showBarTicker: false }))),

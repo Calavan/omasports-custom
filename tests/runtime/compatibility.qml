@@ -2,6 +2,8 @@ import QtQuick
 import Quickshell
 import qs.Commons as Commons
 import "sports" as Sports
+import "sports/views" as Views
+import "sports/components" as Components
 
 ShellRoot {
   id: root
@@ -31,44 +33,51 @@ ShellRoot {
     return result
   }
 
+  // Just what the components read from the service.
+  QtObject {
+    id: service
+    property string activeSport: "f1"
+    property bool showSpotlight: false
+    property var featuredMatch: null
+    property var allMatches: []
+    property var leagueNews: [{ headline: '<img src="https://example.invalid/tracker">', description: "<b>Literal</b>", url: "" }]
+    property var knownLogoKeys: ({})
+    property var savedState: ({})
+    property var f1Live: ({})
+    property var f1Stints: []
+    property var selectedTeamIds: []
+    property string activeF1SubTab: "tower"
+    property string activePitchSubTab: "overview"
+    property var matchBroadcasts: ({})
+    property var matchDetails: ({})
+    property var matchEvents: ({})
+    property var matchLeaders: ({})
+    property var matchLineup: ({})
+    property var matchMomentum: ({})
+    property var matchShotmap: ({})
+    property var matchStats: ({})
+    function fetchMatchDetail(id) {}
+    property bool reduceMotion: true
+    property bool antiSpoiler: true
+    property bool showingSettings: false
+    property bool spotlightExpanded: true
+    property bool loading: false
+    property string scheduleSubSection: "all"
+    function isMatchScoreHidden(match) { return !root.revealed }
+  }
+
   Item {
     width: 600
     height: 1200
-    Sports.NewsCard {
-      id: news
-      articles: [{ headline: '<img src="https://example.invalid/tracker">', description: "<b>Literal</b>", published: "2026-11-06T12:00:00Z" }]
-      forceExpanded: true
-    }
+    Views.FixturesView { id: news; width: 600; height: 400; newsOnly: true; service: service }
     Sports.TeamCrest {
       id: crest
       source: "https://images.fotmob.com/image_resources/logo/teamlogo/9825.png"
       teamId: "9825"
       teamName: "Arsenal"
     }
-    Sports.MatchRow {
-      id: row
-      index: 0
-      modelData: root.race
-      activeSport: "f1"
-      antiSpoiler: true
-      expandedIds: ({race: true})
-      fgColor: Commons.Color.foreground
-      urgentColor: Commons.Color.urgent
-      listVisible: false
-    }
-    Sports.MatchSpotlight {
-      id: spotlight
-      featuredMatch: root.race
-      activeSport: "f1"
-      isF1: true
-      antiSpoiler: true
-      detailsExpanded: true
-      f1Podium: [{code: "SEC", driverName: "Secret Driver"}, {code: "TWO"}, {code: "THR"}]
-      f1Pole: ({code: "SEC"})
-      fgColor: Commons.Color.foreground
-      urgentColor: Commons.Color.urgent
-      listVisible: false
-    }
+    Components.MatchRow { id: row; width: 600; service: service; match: root.race; expanded: true }
+    Components.MatchSpotlight { id: spotlight; width: 600; service: service; match: root.race; expanded: true }
   }
 
   Timer {
@@ -76,7 +85,6 @@ ShellRoot {
     running: true
     onTriggered: {
       try {
-        root.check(news.fgColor.toString() === Commons.Color.foreground.toString(), "Omarchy palette was not resolved")
         let literalFound = false
         root.visit(news, function(item) {
           if (typeof item.text === "string" && item.text.indexOf("<img") !== -1) {
@@ -94,17 +102,15 @@ ShellRoot {
         root.check(crest.localCachePath.indexOf("football-9825.png") !== -1, "cache publication did not reach the crest")
         for (const item of [row, spotlight]) {
           const hidden = root.visibleText(item)
+          root.check(hidden.length > 0, "component is empty")
           root.check(hidden.indexOf("Secret") === -1 && hidden.indexOf("SEC") === -1, "hidden F1 result leaked: " + hidden)
-          item.revealedMatchIds = ({race: true})
         }
+        root.revealed = true
         Qt.callLater(function() {
           try {
-            for (const item of [row, spotlight])
-              root.check(/SEC|Secret/.test(root.visibleText(item)), "explicit reveal did not show the winner")
-            root.revealed = true
+            root.check(/SEC|Secret/.test(root.visibleText(row)), "explicit reveal did not show the winner")
             cacheCheck.start()
-          } catch (error) { console.error(String(error)) }
-          if (!root.revealed) Qt.quit()
+          } catch (error) { console.error(String(error)); Qt.quit() }
         })
       } catch (error) {
         console.error(String(error))

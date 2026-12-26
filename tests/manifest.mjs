@@ -42,7 +42,7 @@ for (const file of [
   "stores/ServiceStore.js", "stores/Formatters.js",
   "views/PanelHeader.qml", "views/MatchdayView.qml", "views/FixturesView.qml",
   "views/LiveView.qml", "views/StandingsView.qml", "views/SettingsView.qml",
-  "components/VectorIcon.qml", "components/PitchStage.qml", "components/DiamondWidget.qml",
+  "components/VectorIcon.qml", "components/SportPill.qml", "model/college.js", "worker/memo.py", "components/PitchStage.qml", "components/DiamondWidget.qml",
   "components/DriveBar.qml", "components/CircuitMap.qml", "components/MatchSpotlight.qml",
   "components/MatchRow.qml", "components/MatchdayHud.qml", "components/CommandPalette.qml"
 ]) {

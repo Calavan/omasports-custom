@@ -3,16 +3,77 @@
 // Formatting, smart time-window spoiler shield, cross-sport ticker builders,
 // hero deduplication, and unified Matchday aggregation helpers.
 
-var SPORT_ORDER = ["football", "f1", "nba", "nfl", "mlb", "nhl"]
+var PRO_SPORTS = ["nfl", "nba", "mlb", "nhl", "football", "f1"]
+var COLLEGE_SPORTS = ["ncaaf", "ncaam", "ncaaw", "ncaab", "ncaas", "ncaah"]
+var SPORT_ORDER = PRO_SPORTS.concat(COLLEGE_SPORTS)
+
+// College sports share clocks, cards and icons with a pro sport.
+var SPORT_FAMILY = { ncaaf: "nfl", ncaam: "nba", ncaaw: "nba", ncaab: "mlb", ncaas: "mlb", ncaah: "nhl" }
 
 var SPORT_LABELS = {
   matchday: "Matchday",
-  football: "Football",
+  football: "Soccer",
   f1: "F1",
   nba: "NBA",
   nfl: "NFL",
   mlb: "MLB",
-  nhl: "NHL"
+  nhl: "NHL",
+  ncaaf: "College Football",
+  ncaam: "Men's College Basketball",
+  ncaaw: "Women's College Basketball",
+  ncaab: "College Baseball",
+  ncaas: "College Softball",
+  ncaah: "Men's College Hockey"
+}
+
+// Top bar labels. These always sit beside a PRO or COLLEGE heading.
+var SPORT_SHORT_LABELS = {
+  ncaaf: "Football",
+  ncaam: "Men's BB",
+  ncaaw: "Women's BB",
+  ncaab: "Baseball",
+  ncaas: "Softball",
+  ncaah: "Hockey"
+}
+
+function sportShortLabel(id) {
+  return SPORT_SHORT_LABELS[id] || sportLabel(id)
+}
+
+// Tiny label under a game's time, where the full name does not fit.
+function sportBadgeLabel(id) {
+  return isCollegeSport(id) ? String(id).toUpperCase() : sportLabel(id)
+}
+
+// "" for today, so only games on another day carry a date.
+function dayLabel(time, nowMs) {
+  var t = Date.parse(String(time || ""))
+  if (isNaN(t)) return ""
+  var d = new Date(t)
+  var now = new Date(Number(nowMs) || Date.now())
+  var days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000)
+  if (days === 0) return ""
+  if (days === 1) return "Tomorrow"
+  if (days === -1) return "Yesterday"
+  var weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]
+  var month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()]
+  return weekday + " " + d.getDate() + " " + month
+}
+
+function sportFamily(id) {
+  return SPORT_FAMILY[id] || String(id || "football")
+}
+
+function isCollegeSport(id) {
+  return COLLEGE_SPORTS.indexOf(String(id || "")) !== -1
+}
+
+// Sports switched on in Settings, in display order.
+function enabledSports(savedState, group) {
+  var list = group || SPORT_ORDER
+  var on = savedState ? savedState.enabledSports : null
+  if (!Array.isArray(on) || on.length === 0) return list.slice()
+  return list.filter(function(id) { return on.indexOf(id) !== -1 })
 }
 
 function sportLabel(id) {
@@ -39,7 +100,7 @@ function isScoreHidden(match, antiSpoiler, spoilerWindowHours, revealedMatchIds,
 
 function teamCode(team) {
   if (!team) return "TBC"
-  if (team.abbr && String(team.abbr).trim() !== "") return String(team.abbr).trim().toUpperCase().slice(0, 3)
+  if (team.abbr && String(team.abbr).trim() !== "") return String(team.abbr).trim().toUpperCase().slice(0, 4)
   var raw = String(team.shortName || team.name || "").trim()
   if (!raw) return "TBC"
   var cleaned = raw.normalize ? raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : raw
@@ -84,7 +145,7 @@ function formatBarTicker(match, sport, antiSpoiler, f1Live) {
     return hc + " vs " + ac + (match.liveTime ? " · " + match.liveTime : "")
   }
   var score = String(match.homeScore) + "-" + String(match.awayScore)
-  if (s === "mlb" && match.situation) {
+  if (sportFamily(s) === "mlb" && match.situation) {
     var bases = mlbBasesGlyph(match.situation)
     return hc + " " + score + " " + (match.liveTime || "LIVE") + (bases ? " " + bases : "")
   }
@@ -120,16 +181,18 @@ function matchProgressRatio(match) {
     var m = clk.match(/(\d+)/)
     return m ? Math.min(1.0, Math.max(0.05, parseInt(m[1], 10) / 90.0)) : 0.35
   }
-  if (s === "mlb") {
+  var family = sportFamily(s)
+  if (family === "mlb") {
     var inn = clk.match(/(\d+)/)
     return inn ? Math.min(1.0, Math.max(0.08, parseInt(inn[1], 10) / 9.0)) : 0.5
   }
-  if (s === "nba" || s === "nfl") {
-    var q = clk.match(/Q(\d)/i)
-    return q ? Math.min(1.0, Math.max(0.1, parseInt(q[1], 10) / 4.0)) : 0.5
+  if (family === "nba" || family === "nfl") {
+    // ESPN sends "8:44 - 3rd"; sample data uses "Q3 8:44".
+    var q = clk.match(/Q(\d)/i) || clk.match(/(\d)(?:st|nd|rd|th)/i)
+    return q ? Math.min(1.0, Math.max(0.1, parseInt(q[1], 10) / (s === "ncaam" ? 2.0 : 4.0))) : 0.5
   }
-  if (s === "nhl") {
-    var p = clk.match(/(\d)/)
+  if (family === "nhl") {
+    var p = clk.match(/(\d)(?:st|nd|rd|th)/i)
     return p ? Math.min(1.0, Math.max(0.15, parseInt(p[1], 10) / 3.0)) : 0.5
   }
   return 0.55
@@ -165,13 +228,18 @@ function isFollowedInState(match, savedState) {
 function followedSportsList(savedState) {
   var list = []
   if (!savedState) return list
-  for (var i = 0; i < SPORT_ORDER.length; i++) {
-    var s = SPORT_ORDER[i]
+  var order = enabledSports(savedState)
+  for (var i = 0; i < order.length; i++) {
+    var s = order[i]
     var cfg = savedState[s]
     if (cfg && Array.isArray(cfg.teamIds) && cfg.teamIds.length > 0) list.push(s)
   }
   return list
 }
+
+// Soccer teams arrive with their whole season, so Matchday shows a window.
+var MATCHDAY_PAST_MS = 3 * 86400000
+var MATCHDAY_AHEAD_MS = 14 * 86400000
 
 function buildMatchdayFeed(sportSnapshots, savedState, filterMode, nowMs) {
   var now = Number(nowMs) || Date.now()
@@ -179,8 +247,9 @@ function buildMatchdayFeed(sportSnapshots, savedState, filterMode, nowMs) {
   var items = []
   var seen = {}
 
-  for (var i = 0; i < SPORT_ORDER.length; i++) {
-    var s = SPORT_ORDER[i]
+  var order = enabledSports(savedState)
+  for (var i = 0; i < order.length; i++) {
+    var s = order[i]
     var snap = sportSnapshots && sportSnapshots[s]
     var matches = (snap && Array.isArray(snap.matches)) ? snap.matches : []
     for (var j = 0; j < matches.length; j++) {
@@ -191,6 +260,7 @@ function buildMatchdayFeed(sportSnapshots, savedState, filterMode, nowMs) {
 
       var st = String(m.status || "upcoming")
       var tMs = Date.parse(String(m.time || ""))
+      if (!isNaN(tMs) && st !== "live" && (tMs < now - MATCHDAY_PAST_MS || tMs > now + MATCHDAY_AHEAD_MS)) continue
       var isToday = !isNaN(tMs) && Math.abs(tMs - now) <= 18 * 3600000
 
       if (mode === "live" && st !== "live") continue
@@ -212,6 +282,62 @@ function buildMatchdayFeed(sportSnapshots, savedState, filterMode, nowMs) {
     return ra === 2 ? (tb - ta) : (ta - tb)
   })
   return items
+}
+
+// Schedule order: live, then upcoming, then results, with followed teams first
+// in each. A busy college day has 80+ games, so plain time order buries them.
+function orderSchedule(matches, savedState) {
+  var source = Array.isArray(matches) ? matches : []
+  var rank = { live: 0, upcoming: 1, finished: 2, cancelled: 3 }
+  var rows = source.filter(function(m) { return !!m }).map(function(m, i) {
+    var t = Date.parse(String(m.time || ""))
+    return {
+      match: m, index: i, time: isNaN(t) ? Infinity : t,
+      rank: rank[m.status] !== undefined ? rank[m.status] : 9,
+      followed: isFollowedInState(m, savedState) ? 0 : 1
+    }
+  })
+  rows.sort(function(a, b) {
+    if (a.rank !== b.rank) return a.rank - b.rank
+    if (a.followed !== b.followed) return a.followed - b.followed
+    if (a.time !== b.time) return a.rank === 2 ? b.time - a.time : a.time - b.time
+    return a.index - b.index
+  })
+  return rows.map(function(r) { return r.match })
+}
+
+// "Southeastern Conference" -> "Southeastern",
+// "Sun Belt Conference · Sun Belt - East" -> "Sun Belt - East"
+function shortGroupName(name) {
+  var full = String(name || "")
+  if (full === "American Football Conference") return "AFC"
+  if (full === "National Football Conference") return "NFC"
+  // "Sun Belt Conference · East" becomes "Sun Belt East"
+  return full.replace(/ Conference(?= \u00b7 |$)/, "").replace(" \u00b7 ", " ")
+}
+
+// Settings picker: followed teams first, then name matches, capped for layout.
+function pickerOptions(options, followedIds, query, limit) {
+  var source = Array.isArray(options) ? options : []
+  var ids = Array.isArray(followedIds) ? followedIds.map(String) : []
+  var words = String(query || "").trim().toLowerCase().split(/\s+/).filter(function(w) { return w !== "" })
+  var followed = [], others = [], known = {}
+  for (var i = 0; i < source.length; i++) {
+    var o = source[i]
+    var on = ids.indexOf(String(o.value)) !== -1
+    if (on) known[String(o.value)] = true
+    var text = (String(o.label) + " " + String(o.description || "")).toLowerCase()
+    if (!words.every(function(w) { return text.indexOf(w) !== -1 })) continue
+    ;(on ? followed : others).push(o)
+  }
+  if (words.length === 0) {
+    for (var k = 0; k < ids.length; k++) {
+      if (!known[ids[k]]) followed.push({ value: ids[k], label: "Team " + ids[k], description: "" })
+    }
+  }
+  var max = Number(limit) || 40
+  var shown = followed.concat(others.slice(0, Math.max(0, max - followed.length)))
+  return { items: shown, hidden: followed.length + others.length - shown.length }
 }
 
 function relativeAgeText(dateVal) {

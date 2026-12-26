@@ -1,5 +1,6 @@
 .pragma library
 .import "core.js" as Core
+.import "college.js" as College
 
 // Match normalization, selection, merging, live-clock helpers, and identity comparison.
 
@@ -111,6 +112,7 @@ function teamOptionsForSport(sport, matches) {
   if (s === "nfl") return Core.nflTeams
   if (s === "mlb") return Core.mlbTeams
   if (s === "nhl") return Core.nhlTeams
+  if (Core.isCollegeSport(s)) return College.teamOptions(s, sportMeta(s).label)
 
   var byId = {}
   for (var p = 0; p < Core.popularFootballClubs.length; p++) {
@@ -618,6 +620,7 @@ function formatLiveClock(match, nowMs, fetchedAtMs) {
 
   var phase = ""
   var sport = match.sport || "football"
+  var family = Core.sportFamily(sport)
 
   if (sport === "football") {
     var upper = cleanTime.toUpperCase()
@@ -650,7 +653,13 @@ function formatLiveClock(match, nowMs, fetchedAtMs) {
         phase = "Live"
       }
     }
-  } else if (sport === "nba" || sport === "nfl") {
+  } else if (sport === "ncaam") {
+    if (/half/i.test(cleanTime) && !/1st|2nd/i.test(cleanTime)) phase = "Halftime"
+    else if (/OT/i.test(cleanTime)) phase = "Overtime"
+    else if (/1st/i.test(cleanTime)) phase = "1st Half"
+    else if (/2nd/i.test(cleanTime)) phase = "2nd Half"
+    else phase = "Live"
+  } else if (family === "nba" || family === "nfl") {
     if (cleanTime.toLowerCase().indexOf("half") !== -1) phase = "Halftime"
     else if (cleanTime.indexOf("Q1") !== -1 || cleanTime.indexOf("1st") !== -1) phase = "1st Quarter"
     else if (cleanTime.indexOf("Q2") !== -1 || cleanTime.indexOf("2nd") !== -1) phase = "2nd Quarter"
@@ -658,13 +667,13 @@ function formatLiveClock(match, nowMs, fetchedAtMs) {
     else if (cleanTime.indexOf("Q4") !== -1 || cleanTime.indexOf("4th") !== -1) phase = "4th Quarter"
     else if (cleanTime.indexOf("OT") !== -1) phase = "Overtime"
     else phase = "Live"
-  } else if (sport === "nhl") {
+  } else if (family === "nhl") {
     if (cleanTime.indexOf("1st") !== -1) phase = "1st Period"
     else if (cleanTime.indexOf("2nd") !== -1) phase = "2nd Period"
     else if (cleanTime.indexOf("3rd") !== -1) phase = "3rd Period"
     else if (cleanTime.indexOf("OT") !== -1) phase = "Overtime"
     else phase = "Live"
-  } else if (sport === "mlb") {
+  } else if (family === "mlb") {
     phase = cleanTime
   } else if (sport === "f1") {
     phase = "Grand Prix"
@@ -692,6 +701,7 @@ function leagueLabel(id) {
   if (s === "nfl") return "NFL"
   if (s === "mlb") return "MLB"
   if (s === "nhl") return "NHL"
+  if (Core.isCollegeSport(s)) return sportMeta(s).label
   for (var i = 0; i < Core.supportedLeagues.length; i++) {
     if (Core.supportedLeagues[i].value === s) return Core.supportedLeagues[i].label
   }
@@ -820,7 +830,7 @@ function sports() { return Core.supportedSports }
 
 function buildPersistedState(cur, saved, ui) {
   var sportSettings = {}
-  var sportsList = ["nba", "f1", "nfl", "mlb", "nhl"]
+  var sportsList = Core.supportedSports.map(function(entry) { return entry.value }).filter(function(id) { return id !== "football" })
   for (var s = 0; s < sportsList.length; s++) {
     var spk = sportsList[s]
     var prevSp = saved[spk] || {}
@@ -862,6 +872,7 @@ function buildPersistedState(cur, saved, ui) {
   // Keep Core.statePayload's positional API stable; add the active football tab at
   // the persistence boundary where the UI-specific field belongs.
   payload.football.tab = cur === "football" ? Core.normalizeTab(ui.tabName) : Core.normalizeTab(fb.tab)
+  payload.enabledSports = Core.normalizeEnabledSports(ui.enabledSports || saved.enabledSports)
   return payload
 }
 

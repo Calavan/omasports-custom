@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix="omasports-security-") as tmp:
 
     initial = json.dumps({"sport": "football", "refreshMinutes": 15}) + "\n"
     assert secure_io.state_write(initial) == 0
-    state_path = home / ".config" / "omarchy" / "sports-favorites.json"
+    state_path = home / ".config" / "omarchy" / "calavan.omasports.json"
     assert state_path.read_text() == initial
 
     outside = home / "outside-sentinel"
@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="omasports-cache-") as tmp:
     home = pathlib.Path(tmp)
     use_home(home)
     (home / ".cache").mkdir(mode=0o700)
-    cache_parent = home / ".cache" / "omarchy-omasports"
+    cache_parent = home / ".cache" / "omarchy-calavan-omasports"
     cache_parent.mkdir(mode=0o700)
     outside = home / "outside-cache"
     outside.mkdir(mode=0o700)
@@ -81,14 +81,14 @@ with tempfile.TemporaryDirectory(prefix="omasports-corrupt-") as tmp:
     use_home(home)
     (home / ".config").mkdir(mode=0o700)
     secure_io.state_write(json.dumps({"sport": "football"}))
-    state_path = home / ".config" / "omarchy" / "sports-favorites.json"
+    state_path = home / ".config" / "omarchy" / "calavan.omasports.json"
     state_path.write_text("{not-json")
     # Reproduce the secure backup path without stdout coupling.
     fd = secure_io.state_dir()
-    raw = secure_io.read_file_at(fd, "sports-favorites.json", secure_io.STATE_MAX_BYTES)
-    secure_io.atomic_write_at(fd, "sports-favorites.json.corrupt", raw)
+    raw = secure_io.read_file_at(fd, "calavan.omasports.json", secure_io.STATE_MAX_BYTES)
+    secure_io.atomic_write_at(fd, "calavan.omasports.json.corrupt", raw)
     os.close(fd)
-    assert (state_path.parent / "sports-favorites.json.corrupt").read_text() == "{not-json"
+    assert (state_path.parent / "calavan.omasports.json.corrupt").read_text() == "{not-json"
 
 with tempfile.TemporaryDirectory(prefix="omasports-png-") as tmp:
     home = pathlib.Path(tmp)

@@ -40,8 +40,47 @@ var supportedSports = [
   { value: "f1", label: "Formula 1", icon: "🏎", description: "FIA F1 World Championship" },
   { value: "nfl", label: "NFL", icon: "🏈", description: "National Football League" },
   { value: "mlb", label: "MLB", icon: "⚾", description: "Major League Baseball" },
-  { value: "nhl", label: "NHL", icon: "🏒", description: "National Hockey League" }
+  { value: "nhl", label: "NHL", icon: "🏒", description: "National Hockey League" },
+  { value: "ncaaf", label: "NCAA Football", icon: "🏈", description: "NCAA FBS", college: true, family: "nfl", espnPath: "football/college-football" },
+  { value: "ncaam", label: "NCAA Men's Basketball", icon: "🏀", description: "NCAA Division I", college: true, family: "nba", espnPath: "basketball/mens-college-basketball" },
+  { value: "ncaaw", label: "NCAA Women's Basketball", icon: "🏀", description: "NCAA Division I", college: true, family: "nba", espnPath: "basketball/womens-college-basketball" },
+  { value: "ncaab", label: "NCAA Baseball", icon: "⚾", description: "NCAA Division I", college: true, family: "mlb", espnPath: "baseball/college-baseball" },
+  { value: "ncaas", label: "NCAA Softball", icon: "🥎", description: "NCAA Division I", college: true, family: "mlb", espnPath: "baseball/college-softball" },
+  { value: "ncaah", label: "NCAA Men's Hockey", icon: "🏒", description: "NCAA Division I", college: true, family: "nhl", espnPath: "hockey/mens-college-hockey" }
 ]
+
+function sportEntry(sport) {
+  var id = String(sport || "").toLowerCase()
+  for (var i = 0; i < supportedSports.length; i++) {
+    if (supportedSports[i].value === id) return supportedSports[i]
+  }
+  return null
+}
+
+function isCollegeSport(sport) {
+  var entry = sportEntry(sport)
+  return !!(entry && entry.college)
+}
+
+// College sports share rules, clocks and cards with their pro counterpart.
+function sportFamily(sport) {
+  var entry = sportEntry(sport)
+  return (entry && entry.family) || String(sport || "football").toLowerCase()
+}
+
+function espnPageForSport(sport) {
+  var entry = sportEntry(sport)
+  return "https://www.espn.com/" + (entry && entry.espnPath ? entry.espnPath.split("/")[1] : String(sport || ""))
+}
+
+// Kept in catalogue order; a missing or unusable list means every sport.
+function normalizeEnabledSports(value) {
+  var all = supportedSports.map(function(s) { return s.value })
+  if (!Array.isArray(value)) return all
+  var ids = value.map(function(v) { return String(v || "").toLowerCase() })
+  var enabled = all.filter(function(id) { return ids.indexOf(id) !== -1 })
+  return enabled.length > 0 ? enabled : all
+}
 
 // FotMob league catalogue
 
@@ -506,9 +545,10 @@ function dictDelete(map, key) {
 }
 
 function defaultState() {
-  return {
+  var state = {
     version: 2,
     sport: "football",
+    enabledSports: normalizeEnabledSports(null),
     football: {
       leagueIds: ["47"],
       teamIds: [],
@@ -557,8 +597,20 @@ function defaultState() {
     backgroundUpdates: true,
     showBarTicker: true,
     showSpotlight: true,
+    showNewsWire: true,
+    reduceMotion: false,
+    spoilerWindowHours: 0,
+    openf1TokenEnabled: false,
+    openf1Token: "",
+    broadcastUrls: {},
     refreshMinutes: 15
   }
+  for (var i = 0; i < supportedSports.length; i++) {
+    if (supportedSports[i].college) {
+      state[supportedSports[i].value] = { teamIds: [], teamId: "", teamName: "", standingsGroup: "", tab: "fixtures" }
+    }
+  }
+  return state
 }
 
 function formatCountdown(timeIso, nowMs) {
@@ -624,7 +676,8 @@ function crestCacheKey(sport, teamId, abbr) {
   var sp = String(sport || "football").toLowerCase()
   var id = String(teamId || "").trim().toLowerCase()
   var a = String(abbr || "").trim().toLowerCase()
-  var base = (sp === "football" || sp === "f1") ? id : (a || id)
+  // College abbreviations repeat between schools, so those use the team id.
+  var base = (sp === "football" || sp === "f1" || isCollegeSport(sp)) ? id : (a || id)
   if (!base) return ""
   return (sp + "-" + base).replace(/[^a-z0-9_-]/g, "")
 }
@@ -701,6 +754,8 @@ function parseState(raw) {
     if (supportedSports[s].value === sport) { validSport = true; break }
   }
   if (!validSport) sport = "football"
+  var enabledSports = normalizeEnabledSports(parsed.enabledSports)
+  if (enabledSports.indexOf(sport) === -1) sport = enabledSports[0]
 
   // V1 legacy migration
   var fb = parsed.football && typeof parsed.football === "object" ? parsed.football : {}
@@ -720,9 +775,11 @@ function parseState(raw) {
     }
   }
 
-  return {
+  var spoilerHours = Number(parsed.spoilerWindowHours)
+  var state = {
     version: 2,
     sport: sport,
+    enabledSports: enabledSports,
     football: {
       leagueIds: fbLeagues,
       teamIds: fbTeamIds,
@@ -741,8 +798,23 @@ function parseState(raw) {
     backgroundUpdates: parsed.backgroundUpdates !== false,
     showBarTicker: parsed.showBarTicker !== false,
     showSpotlight: parsed.showSpotlight !== false,
+    showNewsWire: parsed.showNewsWire !== false,
+    // 1.x saved this setting as reducedMotion.
+    reduceMotion: (parsed.reduceMotion !== undefined ? parsed.reduceMotion : parsed.reducedMotion) === true,
+    spoilerWindowHours: isFinite(spoilerHours) && spoilerHours > 0 ? Math.min(168, spoilerHours) : 0,
+    openf1TokenEnabled: parsed.openf1TokenEnabled === true,
+    openf1Token: String(parsed.openf1Token || ""),
+    broadcastUrls: parsed.broadcastUrls && typeof parsed.broadcastUrls === "object" && !Array.isArray(parsed.broadcastUrls) ? parsed.broadcastUrls : {},
     refreshMinutes: clampRefreshMinutes(parsed.refreshMinutes)
   }
+  for (var c = 0; c < supportedSports.length; c++) {
+    var id = supportedSports[c].value
+    if (!supportedSports[c].college) continue
+    state[id] = parseSubSport(id, defaults[id])
+    // 1.x saved the first conference by itself, before the user picked one.
+    if (parsed.reducedMotion !== undefined && state[id].standingsGroup === "America East Conference") state[id].standingsGroup = ""
+  }
+  return state
 }
 
 function statePayload(sport, fbLeagues, fbTeamIds, fbTeamName, refreshMinutes, fbStandingsId, sportSettings, antiSpoiler, notifications, backgroundUpdates, showBarTicker, showSpotlight) {
@@ -766,11 +838,10 @@ function statePayload(sport, fbLeagues, fbTeamIds, fbTeamName, refreshMinutes, f
     tab: "fixtures"
   }
   if (sportSettings && typeof sportSettings === "object") {
-    if (sportSettings.nba) state.nba = sportSettings.nba
-    if (sportSettings.f1) state.f1 = sportSettings.f1
-    if (sportSettings.nfl) state.nfl = sportSettings.nfl
-    if (sportSettings.mlb) state.mlb = sportSettings.mlb
-    if (sportSettings.nhl) state.nhl = sportSettings.nhl
+    for (var i = 0; i < supportedSports.length; i++) {
+      var key = supportedSports[i].value
+      if (key !== "football" && sportSettings[key]) state[key] = sportSettings[key]
+    }
   }
   return state
 }

@@ -35,6 +35,16 @@ const steps = [
     cmd: "node tests/worker.test.mjs"
   },
   {
+    name: "Worker Always Exits",
+    file: "tests/worker-exit.py",
+    cmd: "python3 -I tests/worker-exit.py"
+  },
+  {
+    name: "College Sports & Saved Settings",
+    file: "tests/college.test.mjs",
+    cmd: "node tests/college.test.mjs"
+  },
+  {
     name: "Offline Provider Goldens",
     file: "tests/offline.mjs",
     cmd: "node tests/offline.mjs"
@@ -88,6 +98,7 @@ const steps = [
 
 if (ARGS.includes("--runtime")) {
   steps.push({ name: "Offscreen Quickshell Lifecycle", file: "tests/runtime.mjs", cmd: "node tests/runtime.mjs" })
+  steps.push({ name: "Service, Alerts & Polling", file: "tests/service-runtime.mjs", cmd: "node tests/service-runtime.mjs" })
   steps.push({ name: "Native UI Compatibility", file: "tests/compatibility.mjs", cmd: "node tests/compatibility.mjs" })
 }
 

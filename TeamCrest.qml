@@ -44,8 +44,9 @@ Item {
   }
 
   readonly property string cacheKey: Model.crestCacheKey(sport, teamId, abbr)
-  readonly property string localCachePath: cacheKey !== "" && root.knownLogoKeys && root.knownLogoKeys[cacheKey] === true
-    ? "file://" + userHome + "/.cache/omarchy-omasports/logos/" + cacheKey + ".png"
+  readonly property bool useDarkLogo: Commons.Color.background.hslLightness < 0.5 && !!root.knownLogoKeys && root.knownLogoKeys[cacheKey + "-dark"] === true
+  readonly property string localCachePath: cacheKey !== "" && root.knownLogoKeys && (root.useDarkLogo || root.knownLogoKeys[cacheKey] === true)
+    ? "file://" + userHome + "/.cache/omarchy-calavan-omasports/logos/" + cacheKey + (root.useDarkLogo ? "-dark" : "") + ".png"
     : ""
 
   readonly property string monogramText: Model.monogramText(root.abbr, root.teamName)

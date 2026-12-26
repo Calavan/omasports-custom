@@ -5,7 +5,7 @@
 // decisions, serialization and file-path construction in one testable place.
 
 function stateFilePath(home) {
-  return String(home || "") + "/.config/omarchy/sports-favorites.json"
+  return String(home || "") + "/.config/omarchy/calavan.omasports.json"
 }
 
 function tabName(tabIndex) {

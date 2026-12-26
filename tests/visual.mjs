@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Autonomous non-interruptive visual testing & perceptual diff suite for miguel.omasports
+// Autonomous non-interruptive visual testing & perceptual diff suite for calavan.omasports
 // Captures UI snapshots and runs pixel-level visual regression comparisons against goldens.
 // Run with: node tests/visual.mjs [--tab=<name>] [--sport=<name>] [--delay=<ms>] [--update-goldens] [--tolerance=<percent>]
 import { execSync, execFileSync } from "node:child_process"
@@ -27,7 +27,7 @@ const TARGET_SCALE = parseFloat(getArg("scale", "1.25"))
 const EXPANDED = Boolean(getArg("expanded", false))
 const CAPTURE_SUFFIX = (TARGET_SCALE === 1.25 ? "" : `-scale-${TARGET_SCALE}`) + (EXPANDED ? "-expanded" : "")
 const VALID_TABS = new Set(["live", "fixtures", "standings", "settings", "news", "results"])
-const VALID_SPORTS = new Set(["football", "f1", "nba", "nfl", "mlb", "nhl"])
+const VALID_SPORTS = new Set(["football", "f1", "nba", "nfl", "mlb", "nhl", "ncaaf", "ncaam", "ncaaw", "ncaab", "ncaas", "ncaah"])
 
 if (ON_SCREEN) {
   console.error("Error: on-screen visual testing is disabled; use a headless Hyprland monitor.")
@@ -72,7 +72,7 @@ function sh(cmd, ignoreError = false) {
 }
 
 function ipc(method, ...args) {
-  return execFileSync("omarchy-shell", ["miguel.omasports", method, ...args], {
+  return execFileSync("omarchy-shell", ["calavan.omasports", method, ...args], {
     stdio: "pipe",
     encoding: "utf8"
   }).trim()
@@ -210,6 +210,9 @@ async function captureTab(tabName, sport = null, isSportSwitch = false) {
     
     if (hasPillow && existsSync(CROP_SCRIPT)) {
       const geometry = JSON.parse(ipc("getPanelGeometry"))
+      // A desktop config reload resets the virtual monitor and ruins the crop.
+      const monitor = JSON.parse(sh("hyprctl monitors -j")).find(m => m.name === headlessMonitor)
+      if (!monitor || Math.abs(monitor.scale - TARGET_SCALE) > 0.01) throw new Error(`virtual monitor changed to scale ${monitor?.scale}; run this view again`)
       const rect = [geometry.x, geometry.y, geometry.width, geometry.height].map(value => Math.round(value * TARGET_SCALE))
       if (rect.some(value => !Number.isFinite(value)) || rect[2] <= 0 || rect[3] <= 0) throw new Error("Invalid popup geometry")
       execFileSync(PYTHON, [CROP_SCRIPT, rawPath, filepath, ...rect.map(String)], { stdio: "pipe" })
@@ -341,7 +344,7 @@ async function run() {
 
   try {
     const sportsToTest = TARGET_SPORT === "all"
-      ? ["football", "f1", "nba", "nfl", "mlb", "nhl"]
+      ? ["football", "f1", "nba", "nfl", "mlb", "nhl", "ncaaf", "ncaam", "ncaaw", "ncaab", "ncaas", "ncaah"]
       : [TARGET_SPORT || initialSport]
     const tabsToTest = TARGET_TAB === "all" || !TARGET_TAB
       ? ["live", "fixtures", "standings", "settings"]
