@@ -163,6 +163,13 @@ OMASPORTS_MOCK=1 omarchy-launch-shell
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for architecture details and contribution guidelines.
 
+## Credits
+
+OmaSports was created by [Miguel (@27mfp)](https://github.com/27mfp), and this copy is built on
+the original project: [27mfp/miguel.omasports](https://github.com/27mfp/miguel.omasports). This fork, by
+[Calavan](https://github.com/Calavan), adds college sports, the sport bar and the fixes listed in
+[LOCAL-FORK.md](LOCAL-FORK.md). It is not the official release; report problems with this copy here, not to Miguel.
+
 ## License
 
 OmaSports is distributed under the [MIT License](LICENSE).
