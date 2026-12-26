@@ -40,7 +40,7 @@ node install-local.mjs --restore ~/.local/share/omasports-custom/previous-<date>
 omarchy restart shell
 ```
 
-The last 1.6 copy is `~/.local/share/omasports-custom/previous-<date>`. 1.6 reads its own untouched favorites file, so nothing has to be converted.
+Copies saved from 1.6 can be restored the same way. 1.6 reads its own untouched favorites file, so nothing has to be converted.
 
 ## Test
 

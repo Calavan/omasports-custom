@@ -2,6 +2,8 @@
   "name": "calavan.omasports",
   "version": "2.0.0",
   "private": true,
+  "author": "Calavan (https://github.com/Calavan)",
+  "contributors": ["Miguel (https://github.com/27mfp)"],
   "description": "OmaSports Omarchy bar plugin development scripts (no runtime dependencies).",
   "type": "module",
   "engines": {
